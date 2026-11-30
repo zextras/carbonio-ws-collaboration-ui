@@ -30,6 +30,9 @@ export class WebSocketClient {
 
 	_reconnectionTime = 0;
 
+	// Set by the first open: every later open is a RE-connection, whatever the backoff
+	_hasConnected = false;
+
 	_pingTime = 20000;
 
 	_pongTimeout = 5000;
@@ -92,9 +95,9 @@ export class WebSocketClient {
 
 	_onOpen = (): void => {
 		wsDebug('...connected!');
-		// The backoff only grows after a drop: a non-zero value means this open
-		// is a RE-connection (same discriminator as the strophe handler)
-		const isReconnection = this._reconnectionTime > 0;
+		// Not the backoff: its first value can be 0, and it also grows when the very first attempt fails
+		const isReconnection = this._hasConnected;
+		this._hasConnected = true;
 		this._reconnectionTime = 0;
 		// Start sending ping every n seconds
 		this._pingInterval = window.setInterval(() => {
