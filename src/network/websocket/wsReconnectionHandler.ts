@@ -22,7 +22,9 @@ import { xmppClient } from '../xmpp/XMPPClient';
  * MessageBrokerRestored): the v1 parity of the strophe `connectionEstablish`
  * on reconnection — reset the volatile chat data and re-request everything
  * from the inbox; the open conversation reloads reactively off the emptied
- * registry, presence and read markers ride the same response. WSC-pure only:
+ * registry, presence and read markers ride the same response. Unlike the
+ * strophe reset, drafts, quotes and files to send stay: this runs on every
+ * socket reconnection and broker restore, not on a rare XMPP reconnection. WSC-pure only:
  * on 1.6.x the events lost in the gap are XMPP's business and strophe already
  * runs this exact routine on its own reconnection.
  */
@@ -31,7 +33,7 @@ export function catchUpChatState(): void {
 		return;
 	}
 	cancelBootInbox();
-	useStore.getState().resetXmppData();
+	useStore.getState().resetChatData();
 	wscSdk.retryPendingSends();
 	refreshInboxInBackground('catchUpChatState: inbox refresh failed');
 }

@@ -47,6 +47,29 @@ describe('wsReconnectionHandler', () => {
 		expect(inboxSpy).toHaveBeenCalledTimes(1);
 	});
 
+	test('The catch-up keeps what the user is writing in every room and reloads the history', () => {
+		useStore.getState().setApiVersion('2.0.0');
+		useStore
+			.getState()
+			.addRooms([createMockRoom({ id: 'room-a' }), createMockRoom({ id: 'room-b' })]);
+		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		const store = useStore.getState();
+		store.setDraftMessage('room-a', 'half a sentence');
+		store.setHistoryIsFullyLoaded('room-a');
+		store.setHistoryLoadDisabled('room-a', true);
+		store.addFilesToAttach('room-b', [
+			{ fileId: 'f1', file: new File(['x'], 'x.txt'), localUrl: 'blob:x' }
+		]);
+
+		catchUpChatState();
+
+		const conversations = useStore.getState().activeConversations;
+		expect(conversations['room-a'].draftMessage?.text).toBe('half a sentence');
+		expect(conversations['room-a'].isHistoryFullyLoaded).toBeUndefined();
+		expect(conversations['room-a'].isHistoryLoadDisabled).toBeUndefined();
+		expect(conversations['room-b'].filesToAttach).toHaveLength(1);
+	});
+
 	test('On 1.6.x the catch-up is a no-op: strophe owns its own reconnection routine', () => {
 		useStore.getState().setApiVersion('1.6.14');
 		useStore.getState().addRooms([createMockRoom({ id: 'room-v1' })]);
@@ -175,7 +198,7 @@ describe('wsReconnectionHandler', () => {
 		vi.useFakeTimers();
 		useStore.getState().setApiVersion('2.0.0');
 		const inboxSpy = vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
-		const resetSpy = vi.spyOn(useStore.getState(), 'resetXmppData');
+		const resetSpy = vi.spyOn(useStore.getState(), 'resetChatData');
 
 		chatClient.connect('token');
 		handleChatReconnection(true);
@@ -234,7 +257,7 @@ describe('wsReconnectionHandler', () => {
 		useStore.getState().setApiVersion('2.0.0');
 		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
 		const order: Array<string> = [];
-		vi.spyOn(useStore.getState(), 'resetXmppData').mockImplementation(() => {
+		vi.spyOn(useStore.getState(), 'resetChatData').mockImplementation(() => {
 			order.push('reset');
 		});
 		vi.spyOn(wscSdk, 'retryPendingSends').mockImplementation(() => {

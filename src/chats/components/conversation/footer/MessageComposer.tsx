@@ -314,7 +314,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 		(
 			referenceMessage: ReferenceMessage,
 			message: string,
-			completeReferenceMessage: TextMessage
+			completeReferenceMessage: TextMessage | undefined
 		): void => {
 			switch (referenceMessage.actionType) {
 				case messageActionType.REPLY: {
@@ -335,13 +335,13 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 					// If a text message (not an attachment description) is completely removed, open the delete dialog
 					if (message === '' && !referenceMessage.attachment) {
 						setDeleteMessageModalStatus(true);
-					} else if (completeReferenceMessage.text !== message) {
+					} else if (completeReferenceMessage?.text !== message) {
 						// Avoid to send correction if text doesn't change
 						chatClient.sendChatMessageEdit(
 							roomId,
 							message,
 							referenceMessage.stanzaId,
-							completeReferenceMessage.editedStanzaId ?? referenceMessage.stanzaId
+							completeReferenceMessage?.editedStanzaId ?? referenceMessage.stanzaId
 						);
 						unsetReferenceMessage(roomId);
 					} else {
@@ -388,7 +388,11 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 					setDraftMessage(roomId, message);
 					setIsUploading(false);
 				});
-		} else if (referenceMessage && completeReferenceMessage?.type === MessageType.TEXT_MSG) {
+		} else if (
+			referenceMessage &&
+			// Not in store while the history reloads after a reconnection: the reference is enough
+			(!completeReferenceMessage || completeReferenceMessage.type === MessageType.TEXT_MSG)
+		) {
 			actionToPerformBasedOnType(referenceMessage, message, completeReferenceMessage);
 			setDraftMessage(roomId);
 			setTextMessage('');

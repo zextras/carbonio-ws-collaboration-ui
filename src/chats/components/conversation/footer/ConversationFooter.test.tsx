@@ -14,6 +14,8 @@ import type { FirstAttemptOutcome } from '@zextras/carbonio-ws-collaboration-ui-
 import ConversationFooter from './ConversationFooter';
 import * as api from '../../../../network/apis/RoomsApi';
 import { chatClient } from '../../../../network/chatClient/ChatClient';
+import { wscSdk } from '../../../../network/sdk/wscSdk';
+import { catchUpChatState } from '../../../../network/websocket/wsReconnectionHandler';
 import { xmppClient } from '../../../../network/xmpp/XMPPClient';
 import useStore from '../../../../store/Store';
 import {
@@ -1100,5 +1102,62 @@ describe('Forward footer', () => {
 		await user.click(exitButton);
 
 		expect(screen.queryByRole('button', { name: 'Exit Selection Mode' })).not.toBeInTheDocument();
+	});
+});
+
+describe('Reconnection on a WSC 2.0.0 backend', () => {
+	afterEach(() => {
+		// The zustand store survives across tests: leave the version un-negotiated
+		useStore.setState({ session: { ...useStore.getState().session, apiVersion: undefined } });
+	});
+
+	test('The catch-up after a reconnection keeps the text being written and its quote', async () => {
+		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		const store = useStore.getState();
+		store.setApiVersion('2.0.0');
+		store.updateHistory(mockedRoom.id, [mockedMessage]);
+		store.setReferenceMessage(mockedRoom.id, {
+			messageId: mockedMessage.id,
+			senderId: mockedMessage.from,
+			stanzaId: mockedMessage.stanzaId,
+			actionType: messageActionType.REPLY
+		});
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'still writing');
+		act(() => catchUpChatState());
+
+		expect(textArea).toHaveValue('still writing');
+		expect(screen.getByText('Reply to yourself')).toBeVisible();
+	});
+
+	test('A reply sent after the catch-up, before its quoted message reloads, is still a reply', async () => {
+		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		const sendReply = vi.spyOn(chatClient, 'sendChatMessageReply').mockResolvedValue(true);
+		const sendPlain = vi.spyOn(chatClient, 'sendChatMessage');
+		const store = useStore.getState();
+		store.setApiVersion('2.0.0');
+		store.updateHistory(mockedRoom.id, [mockedMessage]);
+		store.setReferenceMessage(mockedRoom.id, {
+			messageId: mockedMessage.id,
+			senderId: mockedMessage.from,
+			stanzaId: mockedMessage.stanzaId,
+			actionType: messageActionType.REPLY
+		});
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'answer');
+		act(() => catchUpChatState());
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(sendReply).toHaveBeenCalledWith(
+			mockedRoom.id,
+			'answer',
+			mockedMessage.from,
+			mockedMessage.stanzaId
+		);
+		expect(sendPlain).not.toHaveBeenCalled();
 	});
 });
