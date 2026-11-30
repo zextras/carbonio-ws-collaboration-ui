@@ -5,7 +5,7 @@
  */
 import React from 'react';
 
-import { waitFor } from '@testing-library/react';
+import { act, waitFor } from '@testing-library/react';
 import * as shell from '@zextras/carbonio-shell-ui';
 
 import App from './app';
@@ -33,11 +33,15 @@ describe('App tests', () => {
 
 	test('App is not rendered when the user is not licensed', async () => {
 		const getLicenseApi = vi.spyOn(api, 'getLicense').mockResolvedValueOnce({ licensed: false });
-		const { container } = setup(<App />);
+		const addRoute = vi.spyOn(shell, 'addRoute');
+		setup(<App />);
 		await waitFor(() => {
 			expect(getLicenseApi).toHaveBeenCalled();
 		});
-		expect(container).toBeEmptyDOMElement();
+		await act(async () => {
+			await getLicenseApi.mock.results[0].value;
+		});
+		expect(addRoute).not.toHaveBeenCalled();
 	});
 
 	test('App is rendered when the license check fails', async () => {
