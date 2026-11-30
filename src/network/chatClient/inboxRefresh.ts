@@ -37,11 +37,28 @@ const waitAtMost = (previous: Promise<void>, ms: number): Promise<void> =>
 		previous.then(done, done);
 	});
 
+let startedRefreshes = 0;
+let newestSettledRefresh = 0;
+
 export function refreshInboxSerialized(errorMessage: string): Promise<void> {
-	const run = (): Promise<void> =>
-		wscSdk.fetchInbox({ countsAsUnread }).catch((err) => {
-			console.error(errorMessage, err);
-		});
+	const run = (): Promise<void> => {
+		startedRefreshes += 1;
+		const order = startedRefreshes;
+		return wscSdk
+			.fetchInbox({ countsAsUnread })
+			.catch((err) => {
+				console.error(errorMessage, err);
+			})
+			.then(() => {
+				// A refresh started after the wait cap can end before this one, whose older answer has
+				// just overwritten the newer unread counts and markers: ask for them again
+				if (order < newestSettledRefresh) {
+					refreshInboxSerialized(errorMessage).catch(() => undefined);
+					return;
+				}
+				newestSettledRefresh = order;
+			});
+	};
 	const current = lastRefresh ? waitAtMost(lastRefresh, MAX_CHAIN_WAIT_MS).then(run) : run();
 	lastRefresh = current;
 	const release = (): void => {
