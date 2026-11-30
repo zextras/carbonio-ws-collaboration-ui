@@ -7,6 +7,7 @@
 
 import { produce } from 'immer';
 import { find, findIndex, forEach, map, orderBy, partition, remove, some, uniqBy } from 'lodash';
+import { validate as isServerId } from 'uuid';
 import { StateCreator } from 'zustand';
 
 import { PLACEHOLDER_STANZA_PREFIX } from '../../constants/messageConstants';
@@ -147,11 +148,12 @@ const addBackfillRequestToQueue = (queue: BackfillRequest[], request: BackfillRe
  * Which messages after the own marker make the unread count: the others' text
  * messages, plus the configuration rows: all of them on v1, like MongooseIM
  * did, only the ones authored by others on v2, like the WSC backend counts the
- * system lines.
+ * system lines, and only with a server id: the read marker never lands on the
+ * others (see readMessageViaSdk).
  */
 const countsAsUnread = (msg: Message, isWscPure: boolean): boolean => {
 	if (msg.type === MessageType.CONFIGURATION_MSG) {
-		return !isWscPure || !isMyId(msg.from);
+		return !isWscPure || (!isMyId(msg.from) && isServerId(msg.id));
 	}
 	return msg.type === MessageType.TEXT_MSG && !isMyId(msg.from);
 };

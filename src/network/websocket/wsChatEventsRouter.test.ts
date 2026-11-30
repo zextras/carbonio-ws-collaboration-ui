@@ -1019,7 +1019,10 @@ describe('wsChatEventsRouter - MessagePinned', () => {
 		};
 		window.addEventListener(EventName.NEW_MESSAGE, listener);
 
-		wsChatEventsRouter(pinnedEvent('room-pin', 'msg-pin-1', 'user-2'));
+		wsChatEventsRouter({
+			...pinnedEvent('room-pin', 'msg-pin-1', 'user-2'),
+			systemEventId: 'c3d1f0a2-5b6e-4f7a-8c9d-0e1f2a3b4c5d'
+		});
 		window.removeEventListener(EventName.NEW_MESSAGE, listener);
 
 		// Banner = the full store copy, not a stub (text comes from the store)
@@ -1084,6 +1087,38 @@ describe('wsChatEventsRouter - MessagePinned', () => {
 		expect(global.fetch).not.toHaveBeenCalled();
 	});
 
+	it('does not count a pin line without systemEventId: the read marker can never take it', () => {
+		useStore.getState().setLoginInfo({ id: 'me', name: 'Me' });
+
+		wsChatEventsRouter(pinnedEvent('room-pnoid', 'msg-pnoid', 'user-2'));
+
+		const registry = useStore.getState().chatsRegistry['room-pnoid'];
+		expect(
+			registry?.messages.some((message) => message.type === MessageType.CONFIGURATION_MSG)
+		).toBe(true);
+		expect(registry?.unread ?? 0).toBe(0);
+	});
+
+	it('counts a pin line once when a timeline page brought it before the live event', () => {
+		useStore.getState().setLoginInfo({ id: 'me', name: 'Me' });
+		const event = {
+			...pinnedEvent('room-ppage', 'msg-ppage', 'user-2'),
+			systemEventId: 'e5f3b2c4-7d8a-4b9c-8ebf-2a3b4c5d6e7f'
+		};
+		wsChatEventsRouter(event);
+		const received: Array<unknown> = [];
+		const listener = (e: Event): void => {
+			received.push((e as CustomEvent).detail);
+		};
+		window.addEventListener(EventName.NEW_MESSAGE, listener);
+
+		wsChatEventsRouter(event);
+		window.removeEventListener(EventName.NEW_MESSAGE, listener);
+
+		expect(useStore.getState().chatsRegistry['room-ppage']?.unread).toBe(1);
+		expect(received).toEqual([]);
+	});
+
 	it('lands the live row under the systemEventId and counts it once for the others', () => {
 		useStore.getState().setLoginInfo({ id: 'me', name: 'Me' });
 		useStore.getState().updateHistory(systemPinRoomId, [
@@ -1097,11 +1132,13 @@ describe('wsChatEventsRouter - MessagePinned', () => {
 
 		wsChatEventsRouter({
 			...pinnedEvent(systemPinRoomId, systemPinTargetId, 'user-2'),
-			systemEventId: 'sys-pin-1'
+			systemEventId: 'c230652a-eaa2-5f9f-bc21-2c5d8303c747'
 		});
 
 		const registry = useStore.getState().chatsRegistry[systemPinRoomId];
-		expect(registry?.messages.map((message) => message.id)).toContain('sys-pin-1');
+		expect(registry?.messages.map((message) => message.id)).toContain(
+			'c230652a-eaa2-5f9f-bc21-2c5d8303c747'
+		);
 		expect(registry?.unread).toBe(1);
 	});
 
@@ -1110,11 +1147,11 @@ describe('wsChatEventsRouter - MessagePinned', () => {
 
 		wsChatEventsRouter({
 			...pinnedEvent('room-plast', 'msg-plast', 'user-2'),
-			systemEventId: 'sys-pin-last'
+			systemEventId: 'f17d7db3-0c71-50a0-86ce-ea0bdeaa53d8'
 		});
 
 		expect(useStore.getState().chatsRegistry['room-plast']?.lastMessage).toMatchObject({
-			id: 'sys-pin-last',
+			id: 'f17d7db3-0c71-50a0-86ce-ea0bdeaa53d8',
 			operation: OperationType.MESSAGE_PINNED
 		});
 	});
@@ -1196,7 +1233,8 @@ describe('wsChatEventsRouter - MessageUnpinned', () => {
 				roomId: 'room-up',
 				messageId: 'msg-up-1',
 				unpinnedBy: 'user-2',
-				timestamp: AUG_FIRST_LATE_MORNING
+				timestamp: AUG_FIRST_LATE_MORNING,
+				systemEventId: 'd4e2a1b3-6c7f-4a8b-9dae-1f2a3b4c5d6e'
 			})
 		);
 

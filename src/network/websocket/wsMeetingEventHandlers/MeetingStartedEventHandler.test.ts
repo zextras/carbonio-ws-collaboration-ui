@@ -74,13 +74,13 @@ describe('MeetingStartedEventHandler system line on a v2 backend', () => {
 		meetingStartedEventHandler({
 			...event,
 			meetingId: oneToOneMeeting.id,
-			systemEventId: 'sys-start',
+			systemEventId: 'c8fc3e85-cf40-5574-b5bb-626513705757',
 			systemEventCreatedAt: SENT_DATE
 		});
 
 		const registry = useStore.getState().chatsRegistry[oneToOneRoom.id];
 		expect(registry?.lastMessage).toMatchObject({
-			id: 'sys-start',
+			id: 'c8fc3e85-cf40-5574-b5bb-626513705757',
 			type: MessageType.CONFIGURATION_MSG,
 			operation: OperationType.MEETING_STARTED,
 			from: event.starterUser

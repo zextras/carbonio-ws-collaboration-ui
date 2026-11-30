@@ -6,7 +6,7 @@
 
 import type { StoreMessage, StoreTextMessage } from '@zextras/carbonio-ws-collaboration-ui-sdk';
 
-import { notifyConfigRow } from './configRowEffects';
+import { isLineInStore, isMessageInStore, notifyConfigRow } from './configRowEffects';
 import { isMyId } from './eventHandlersUtilities';
 import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
 import {
@@ -31,10 +31,6 @@ import { findPinnedMessageContent } from '../chatClient/findPinnedMessageContent
 import { wscSdk } from '../sdk/wscSdk';
 import displayMessageBrowserNotification from '../xmpp/utility/displayMessageBrowserNotification';
 import displayReactionBrowserNotification from '../xmpp/utility/displayReactionBrowserNotification';
-
-function isMessageInStore(roomId: string, messageId: string): boolean {
-	return !!useStore.getState().chatsRegistry[roomId]?.messages.some((row) => row.id === messageId);
-}
 
 /**
  * The v1 receiving effects for another sender's message: unread counter,
@@ -123,7 +119,8 @@ function routeMessageForwarded(event: WsMessageForwardedEvent): void {
 function routeMessagePinned(event: WsMessagePinnedEvent): void {
 	const resolved = findPinnedMessageContent(event.roomId, event.messageId) as
 		StoreTextMessage | undefined;
-	notifyConfigRow(wscSdk.handleMessagePinned(event, resolved).row);
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
+	notifyConfigRow(wscSdk.handleMessagePinned(event, resolved).row, alreadyInStore);
 }
 
 /**
@@ -132,11 +129,12 @@ function routeMessagePinned(event: WsMessagePinnedEvent): void {
  * scroll-to-pin selection is cleared like the v1 handler did.
  */
 function routeMessageUnpinned(event: WsMessageUnpinnedEvent): void {
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const { row, bannerApplied } = wscSdk.handleMessageUnpinned(event);
 	if (bannerApplied) {
 		useStore.getState().setSelectedPinnedMessage(event.roomId, undefined);
 	}
-	notifyConfigRow(row);
+	notifyConfigRow(row, alreadyInStore);
 }
 
 /**

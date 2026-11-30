@@ -709,9 +709,20 @@ describe('ChatsRegistryStoreSlice tests', () => {
 
 		const historyWithConfigRows = (roomId: string): Array<TextMessage | ConfigurationMessage> => [
 			createMockTextMessage({ id: 'h1', roomId, from: 'other', date: 1000 }),
-			createMockConfigurationMessage({ id: 'h2', roomId, from: 'other', date: 2000 }),
+			// Configuration rows with server ids, like the timeline system events: the read marker takes them
+			createMockConfigurationMessage({
+				id: 'aa9c2b6e-2b1a-4c47-9d2f-0e1d6a0b0002',
+				roomId,
+				from: 'other',
+				date: 2000
+			}),
 			createMockTextMessage({ id: 'h3', roomId, from: 'other', date: 3000 }),
-			createMockConfigurationMessage({ id: 'h4', roomId, from: 'me', date: 4000 }),
+			createMockConfigurationMessage({
+				id: 'aa9c2b6e-2b1a-4c47-9d2f-0e1d6a0b0004',
+				roomId,
+				from: 'me',
+				date: 4000
+			}),
 			createMockTextMessage({ id: 'h5', roomId, from: 'me', date: 5000 }),
 			createMockTextMessage({ id: 'h6', roomId, from: 'other', date: 6000 })
 		];

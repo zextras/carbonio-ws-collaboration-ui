@@ -62,13 +62,13 @@ describe('MeetingDeclinedEventHandler system line on a v2 backend', () => {
 	test("the callee's decline lands the meetingDeclined line and counts it", () => {
 		meetingDeclinedEventHandler({
 			...event,
-			systemEventId: 'sys-declined',
+			systemEventId: '9e9e3c92-95e3-50b9-ac9f-67f27c9f661e',
 			systemEventCreatedAt: '2023-01-01T00:00:00.000Z'
 		});
 
 		const registry = useStore.getState().chatsRegistry[room.id];
 		expect(registry?.lastMessage).toMatchObject({
-			id: 'sys-declined',
+			id: '9e9e3c92-95e3-50b9-ac9f-67f27c9f661e',
 			type: MessageType.CONFIGURATION_MSG,
 			operation: OperationType.MEETING_DECLINED,
 			from: event.userId
