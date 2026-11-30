@@ -173,6 +173,7 @@ async function loadHistoryToMessageViaSdk(roomId: string, stanzaId: string): Pro
 	const lowerBound = room.userSettings?.clearedAt ?? room.createdAt;
 	const notBefore = lowerBound ? dateToTimestamp(lowerBound) : undefined;
 	let previousOldestId: string | undefined;
+	let firstPage = true;
 	while (!isTargetLoaded()) {
 		if (useStore.getState().activeConversations[roomId]?.isHistoryFullyLoaded) {
 			return;
@@ -180,10 +181,12 @@ async function loadHistoryToMessageViaSdk(roomId: string, stanzaId: string): Pro
 		const oldest = getOldestConfirmedMessage(
 			useStore.getState().chatsRegistry[roomId]?.messages ?? []
 		);
-		if (oldest && oldest.id === previousOldestId) {
+		// Also stalled when no confirmed message was in store and the page added none
+		if (!firstPage && oldest?.id === previousOldestId) {
 			console.warn('chatClient.requestMessageResultHistoryToId: pagination stalled', roomId);
 			return;
 		}
+		firstPage = false;
 		previousOldestId = oldest?.id;
 		// eslint-disable-next-line no-await-in-loop
 		await wscSdk.fetchTimeline(roomId, {

@@ -1349,6 +1349,27 @@ describe('chatClient façade', () => {
 		expect(useStore.getState().activeConversations['room-jf']?.isHistoryFullyLoaded).toBeTruthy();
 	});
 
+	it('breaks the jump walk when nothing confirmed is in store and a page adds nothing', async () => {
+		useStore.getState().setApiVersion('2.0.0');
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		useStore.getState().addRooms([createMockRoom({ id: 'room-je', createdAt: AUG_FIRST_MORNING })]);
+		// A page that writes nothing and does not end the history; bounded here so the walk ends anyway
+		const fetchTimeline = vi.spyOn(wscSdk, 'fetchTimeline').mockImplementation(async () => {
+			if (fetchTimeline.mock.calls.length >= 5) {
+				useStore.getState().setHistoryIsFullyLoaded('room-je');
+			}
+		});
+
+		await chatClient.requestMessageResultHistoryToId('room-je', 'msg-ghost');
+
+		// One page that adds nothing is enough to tell the walk is stuck
+		expect(fetchTimeline).toHaveBeenCalledTimes(1);
+		expect(warnSpy).toHaveBeenCalledWith(
+			'chatClient.requestMessageResultHistoryToId: pagination stalled',
+			'room-je'
+		);
+	});
+
 	it('breaks the jump walk when a page moves nothing (defensive stall guard)', async () => {
 		useStore.getState().setApiVersion('2.0.0');
 		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
