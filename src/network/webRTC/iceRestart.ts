@@ -10,8 +10,8 @@ import { Version } from '../../types/store/SessionTypes';
 
 const ICE_RESTART_MIN_API_VERSION = '1.6.6';
 const SCREEN_ICE_RESTART_MIN_API_VERSION = '1.6.13';
-export const ICE_RESTART_FIRST_RETRY_MS = 5000;
-export const ICE_RESTART_MAX_RETRY_MS = 30000;
+const ICE_RESTART_FIRST_RETRY_MS = 5000;
+const ICE_RESTART_MAX_RETRY_MS = 30000;
 const ICE_RESTART_ANSWER_TIMEOUT_MS = 15000;
 
 export const isIceRestartSupported = (apiVersion: Version | undefined): boolean =>
