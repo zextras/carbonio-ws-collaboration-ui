@@ -85,6 +85,7 @@ export function handleChatReconnection(wasPure: boolean): void {
 	}
 	catchUpPending = false;
 	if (wasPure) {
+		cancelBootInbox();
 		wscSdk.reset();
 		useStore.getState().resetXmppData();
 		getToken()

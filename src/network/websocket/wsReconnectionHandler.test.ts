@@ -23,6 +23,8 @@ import { BOOT_INBOX_TIMEOUT_MS } from '../chatClient/inboxRefresh';
 import { wscSdk } from '../sdk/wscSdk';
 import { xmppClient } from '../xmpp/XMPPClient';
 
+const FRESH_TOKEN = 'fresh-token';
+
 describe('wsReconnectionHandler', () => {
 	afterEach(() => {
 		wscSdk.reset();
@@ -119,16 +121,33 @@ describe('wsReconnectionHandler', () => {
 		useStore
 			.getState()
 			.updateHistory('room-b', [createMockTextMessage({ id: 'm2', roomId: 'room-b' })]);
-		const tokenSpy = vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: 'fresh-token' });
+		const tokenSpy = vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: FRESH_TOKEN });
 		const connectSpy = vi.spyOn(xmppClient, 'connect').mockImplementation(() => undefined);
 		const resetSdkSpy = vi.spyOn(wscSdk, 'reset').mockImplementation(() => undefined);
 
 		handleChatReconnection(true); // the gate said 2.0.0 before the realignment
 
-		await vi.waitFor(() => expect(connectSpy).toHaveBeenCalledWith('fresh-token'));
+		await vi.waitFor(() => expect(connectSpy).toHaveBeenCalledWith(FRESH_TOKEN));
 		expect(tokenSpy).toHaveBeenCalledTimes(1);
 		expect(resetSdkSpy).toHaveBeenCalledTimes(1);
 		expect(useStore.getState().chatsRegistry).toEqual({});
+	});
+
+	test('A backward flip before the first WebsocketConnected cancels the boot inbox timer', async () => {
+		vi.useFakeTimers();
+		useStore.getState().setApiVersion('2.0.0');
+		const inboxSpy = vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: FRESH_TOKEN });
+		vi.spyOn(xmppClient, 'connect').mockImplementation(() => undefined);
+		chatClient.connect('token');
+
+		useStore.getState().setApiVersion('1.6.14'); // realigned by _onOpen from the sub-protocol
+		handleChatReconnection(true);
+		await vi.advanceTimersByTimeAsync(2 * BOOT_INBOX_TIMEOUT_MS);
+
+		// No v2 inbox against the 1.6.x backend while the XMPP stack boots
+		expect(inboxSpy).not.toHaveBeenCalled();
+		vi.useRealTimers();
 	});
 
 	test('A backward flip with a failing token fetch flags the chats backend as down', async () => {

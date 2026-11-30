@@ -19,6 +19,7 @@ import MeetingNotificationHandler from './meetings/components/MeetingNotificatio
 import initMeetings from './meetings/initMeetings';
 import { getCapabilities, getToken, listMeetings, listRooms } from './network';
 import { chatClient } from './network/chatClient/ChatClient';
+import { cancelBootInbox } from './network/chatClient/inboxRefresh';
 import { wscSdk } from './network/sdk/wscSdk';
 import { wsClient } from './network/websocket/WebSocketClient';
 import WaitingListSnackbar from './settings/components/WaitingListSnackbar';
@@ -90,7 +91,10 @@ export default function MainApp(): React.JSX.Element {
 
 	useEffect(() => {
 		if (!authenticated) return undefined;
-		return (): void => wscSdk.reset();
+		return (): void => {
+			cancelBootInbox();
+			wscSdk.reset();
+		};
 	}, [authenticated]);
 
 	initChats();
