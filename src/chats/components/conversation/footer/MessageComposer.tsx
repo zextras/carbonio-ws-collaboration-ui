@@ -33,6 +33,7 @@ import MessageArea from './MessageArea';
 import { IME_LANGUAGES, MESSAGE_CHAR_LIMIT } from '../../../../constants/messageConstants';
 import useLoadFiles from '../../../../hooks/useLoadFiles';
 import useMessage from '../../../../hooks/useMessage';
+import useMessageNotSentSnackbar from '../../../../hooks/useMessageNotSentSnackbar';
 import { addRoomAttachment } from '../../../../network';
 import { chatClient } from '../../../../network/chatClient/ChatClient';
 import {
@@ -96,7 +97,6 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 	const uploadAbortedLabel = t('attachments.uploadAborted', 'Upload has been interrupted');
 	const stopUploadLabel = t('attachments.stopUpload', 'Stop upload');
 	const actionLabel = t('action.understood', 'Understood');
-	const messageNotSentLabel = t('feedback.messageNotSent', 'Message not sent. Please try again');
 
 	const myUserId = useStore(getUserId);
 	const isUserGuest = useStore((store) => getIsUserGuest(store, myUserId ?? ''));
@@ -127,6 +127,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 	const [deleteMessageModalStatus, setDeleteMessageModalStatus] = useState(false);
 
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
+	const notifyMessageNotSent = useMessageNotSentSnackbar();
 
 	const messageInputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -152,24 +153,12 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 						setReferenceMessage(roomId, reference);
 					}
 				}
-				createSnackbar({
-					key: new Date().toLocaleString(),
-					severity: 'error',
-					label: messageNotSentLabel,
-					hideButton: true
-				});
+				notifyMessageNotSent();
 			};
 			// A send that rejects is unsent too
 			sending.then(restore, () => restore(false));
 		},
-		[
-			composerHasText,
-			createSnackbar,
-			messageNotSentLabel,
-			roomId,
-			setDraftMessage,
-			setReferenceMessage
-		]
+		[composerHasText, notifyMessageNotSent, roomId, setDraftMessage, setReferenceMessage]
 	);
 
 	const loadFiles = useLoadFiles(roomId);
@@ -337,11 +326,15 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 						setDeleteMessageModalStatus(true);
 					} else if (completeReferenceMessage?.text !== message) {
 						// Avoid to send correction if text doesn't change
-						chatClient.sendChatMessageEdit(
-							roomId,
+						restoreIfUnsent(
+							chatClient.sendChatMessageEdit(
+								roomId,
+								message,
+								referenceMessage.stanzaId,
+								completeReferenceMessage?.editedStanzaId ?? referenceMessage.stanzaId
+							),
 							message,
-							referenceMessage.stanzaId,
-							completeReferenceMessage?.editedStanzaId ?? referenceMessage.stanzaId
+							referenceMessage
 						);
 						unsetReferenceMessage(roomId);
 					} else {

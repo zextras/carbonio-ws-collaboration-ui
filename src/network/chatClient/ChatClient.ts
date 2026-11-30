@@ -36,7 +36,6 @@ export type ChatClient = Pick<
 	| 'connect'
 	| 'setOnline'
 	| 'features'
-	| 'sendChatMessageEdit'
 	| 'sendChatMessageDeletion'
 	| 'sendChatMessageReaction'
 	| 'requestHistory'
@@ -58,6 +57,9 @@ export type ChatClient = Pick<
 	sendChatMessage: (...args: Parameters<typeof xmppClient.sendChatMessage>) => Promise<boolean>;
 	sendChatMessageReply: (
 		...args: Parameters<typeof xmppClient.sendChatMessageReply>
+	) => Promise<boolean>;
+	sendChatMessageEdit: (
+		...args: Parameters<typeof xmppClient.sendChatMessageEdit>
 	) => Promise<boolean>;
 };
 
@@ -255,18 +257,22 @@ export const chatClient: ChatClient = {
 			// message id, unchanged across corrections. No optimistic write, like
 			// v1: the bubble updates on whichever confirmation lands first (REST
 			// response or MessageEdited echo).
-			wscSdk
+			return wscSdk
 				.editMessage({
 					roomId,
 					messageId: messageStanzaId,
 					text: sanitizeXmppMessage(message)
 				})
-				.catch((err) => {
-					console.error('chatClient.sendChatMessageEdit: message edit failed', err);
-				});
-			return;
+				.then(
+					() => true,
+					(err) => {
+						console.error('chatClient.sendChatMessageEdit: message edit failed', err);
+						return false;
+					}
+				);
 		}
 		xmppClient.sendChatMessageEdit(roomId, message, messageStanzaId, parentStanzaId);
+		return Promise.resolve(true);
 	},
 	sendChatMessageDeletion: (roomId, messageStanzaId) => {
 		if (isWscPure()) {

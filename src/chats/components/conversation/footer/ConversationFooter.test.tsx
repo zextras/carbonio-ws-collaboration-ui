@@ -380,6 +380,27 @@ describe('ConversationFooter', () => {
 		expect(screen.getByText('Reply to yourself')).toBeVisible();
 	});
 
+	test('An edit that cannot be sent goes back to the composer with its quote', async () => {
+		const store = useStore.getState();
+		vi.spyOn(chatClient, 'sendChatMessageEdit').mockResolvedValue(false);
+		store.updateHistory(mockedRoom.id, [mockedMessage]);
+		store.setReferenceMessage(mockedRoom.id, {
+			messageId: mockedMessage.id,
+			senderId: mockedMessage.from,
+			stanzaId: mockedMessage.stanzaId,
+			actionType: messageActionType.EDIT
+		});
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'edit not sent');
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(textArea).toHaveValue('edit not sent');
+		expect(screen.getByText('Edit your message')).toBeVisible();
+	});
+
 	test('A message that cannot be sent leaves the text written in the meantime', async () => {
 		let resolveSend: ((sent: boolean) => void) | undefined;
 		vi.spyOn(chatClient, 'sendChatMessage').mockReturnValue(
