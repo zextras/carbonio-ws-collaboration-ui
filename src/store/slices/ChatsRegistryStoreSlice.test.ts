@@ -576,6 +576,90 @@ describe('ChatsRegistryStoreSlice tests', () => {
 			expect(useStore.getState().chatsRegistry[roomId].unread).toBe(80);
 		});
 
+		describe('v2: a marker of mine that moves, read on another device', () => {
+			const lastOfRoom = (roomId: string): TextMessage =>
+				createMockTextMessage({ id: 'last', roomId, from: 'other', date: 9000 });
+
+			beforeEach(() => {
+				useStore.getState().setLoginInfo({ id: 'me', name: 'Me' });
+				useStore.getState().setApiVersion('2.0.0');
+			});
+
+			test('On a row in store, the unread are the rows after it: the later ones are all loaded', () => {
+				const roomId = 'room-own-on-row';
+				useStore.getState().setUnreadCount(roomId, 10);
+				useStore
+					.getState()
+					.updateHistory(roomId, [
+						createMockTextMessage({ id: 'l1', roomId, from: 'other', date: 2000 }),
+						createMockTextMessage({ id: 'l2', roomId, from: 'other', date: 3000 }),
+						createMockTextMessage({ id: 'l3', roomId, from: 'other', date: 4000 })
+					]);
+
+				useStore
+					.getState()
+					.updateReadStatus(roomId, [
+						createMockMarker({ from: 'me', messageId: 'l1', markerDate: 2000 })
+					]);
+
+				expect(useStore.getState().chatsRegistry[roomId].unread).toBe(2);
+			});
+
+			test('Before the last message and not in store, the unread of the server stay', () => {
+				const roomId = 'room-own-not-loaded';
+				useStore.getState().setLastMessage(roomId, lastOfRoom(roomId));
+				useStore.getState().setUnreadCount(roomId, 10);
+
+				useStore
+					.getState()
+					.updateReadStatus(roomId, [
+						createMockMarker({ from: 'me', messageId: '', markerDate: 5000 })
+					]);
+
+				expect(useStore.getState().chatsRegistry[roomId].unread).toBe(10);
+			});
+
+			test('Before the last message and not in store, the loaded rows it passes are read', () => {
+				const roomId = 'room-own-passes-rows';
+				useStore.getState().setUnreadCount(roomId, 10);
+				useStore
+					.getState()
+					.updateReadStatus(roomId, [
+						createMockMarker({ from: 'me', messageId: 'old', markerDate: 500 })
+					]);
+				useStore
+					.getState()
+					.updateHistory(roomId, [
+						createMockTextMessage({ id: 'p1', roomId, from: 'other', date: 1000 }),
+						createMockTextMessage({ id: 'p2', roomId, from: 'other', date: 2000 })
+					]);
+				useStore.getState().setLastMessage(roomId, lastOfRoom(roomId));
+				useStore.getState().setUnreadCount(roomId, 10);
+
+				useStore
+					.getState()
+					.updateReadStatus(roomId, [
+						createMockMarker({ from: 'me', messageId: '', markerDate: 2500 })
+					]);
+
+				expect(useStore.getState().chatsRegistry[roomId].unread).toBe(8);
+			});
+
+			test('At the last message of the room, nothing is unread', () => {
+				const roomId = 'room-own-at-last';
+				useStore.getState().setLastMessage(roomId, lastOfRoom(roomId));
+				useStore.getState().setUnreadCount(roomId, 10);
+
+				useStore
+					.getState()
+					.updateReadStatus(roomId, [
+						createMockMarker({ from: 'me', messageId: 'last', markerDate: 9000 })
+					]);
+
+				expect(useStore.getState().chatsRegistry[roomId].unread).toBe(0);
+			});
+		});
+
 		test('New marker: message read property changes', () => {
 			const room = createMockRoom({
 				id: 'roomIdTest',
