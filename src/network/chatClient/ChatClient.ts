@@ -61,6 +61,9 @@ export type ChatClient = Pick<
 	) => Promise<boolean>;
 };
 
+/** After a failed history page the loader asks again only after this pause, not in a loop. */
+export const HISTORY_RETRY_DELAY_MS = 5000;
+
 /** {@link getIsWscPure} on the current session, for the call sites outside the store. */
 export function isWscPure(): boolean {
 	return getIsWscPure(useStore.getState());
@@ -334,6 +337,11 @@ export const chatClient: ChatClient = {
 				.then(() => useStore.getState().setHistoryLoadDisabled(roomId, false))
 				.catch((err) => {
 					console.error('chatClient.requestHistory: timeline hydration failed', err);
+					// Otherwise older history could never be loaded again in this room
+					setTimeout(
+						() => useStore.getState().setHistoryLoadDisabled(roomId, false),
+						HISTORY_RETRY_DELAY_MS
+					);
 				});
 			return;
 		}

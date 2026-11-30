@@ -20,7 +20,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import { chatClient, isWscPure } from './ChatClient';
+import { chatClient, HISTORY_RETRY_DELAY_MS, isWscPure } from './ChatClient';
 import { downloadChatExport } from './chatExportDownload';
 import { BOOT_INBOX_TIMEOUT_MS, refreshInboxSerialized } from './inboxRefresh';
 import { PLACEHOLDER_STANZA_PREFIX } from '../../constants/messageConstants';
@@ -481,7 +481,7 @@ describe('chatClient façade', () => {
 		);
 	});
 
-	it('logs and keeps the loader disabled on a failing history page (v1 parity)', async () => {
+	it('logs a failing history page and enables the loader again after a pause', async () => {
 		useStore.getState().setApiVersion('2.0.0');
 		useStore.getState().addRooms([createMockRoom({ id: 'room-err' })]);
 		// The loader disables itself synchronously before calling the façade
@@ -496,8 +496,10 @@ describe('chatClient façade', () => {
 			'chatClient.requestHistory: timeline hydration failed',
 			expect.any(Error)
 		);
-		// Only the success path re-enables it — the v1 callback did the same
+		// Not at once: the loader would ask again in a loop while the backend is down
 		expect(useStore.getState().activeConversations['room-err']?.isHistoryLoadDisabled).toBe(true);
+		await vi.advanceTimersByTimeAsync(HISTORY_RETRY_DELAY_MS);
+		expect(useStore.getState().activeConversations['room-err']?.isHistoryLoadDisabled).toBe(false);
 	});
 
 	it('omits the synthetic client-clock bound on the first load, keeps a real anchor', async () => {
