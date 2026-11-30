@@ -401,6 +401,29 @@ describe('ConversationFooter', () => {
 		expect(screen.getByText('Edit your message')).toBeVisible();
 	});
 
+	test('A message that fails before React clears the composer still goes back to it', async () => {
+		vi.spyOn(chatClient, 'sendChatMessage').mockReturnValue(Promise.resolve(false));
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'failed at once');
+
+		// Outside act, like a browser click: React clears the composer in a later microtask
+		const reactActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+			.IS_REACT_ACT_ENVIRONMENT;
+		(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+		try {
+			screen.getByTestId(iconNavigator2).closest('button')?.click();
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50);
+			});
+		} finally {
+			(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+				reactActEnvironment;
+		}
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(textArea).toHaveValue('failed at once');
+	});
+
 	test('A message that cannot be sent leaves the text written in the meantime', async () => {
 		let resolveSend: ((sent: boolean) => void) | undefined;
 		vi.spyOn(chatClient, 'sendChatMessage').mockReturnValue(

@@ -131,12 +131,15 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 
 	const messageInputRef = useRef<HTMLTextAreaElement>(null);
 
-	// Once the user has moved to another room, what was written there is its draft
-	const composerHasText = useCallback(
-		(): boolean =>
-			messageInputRef.current
-				? messageInputRef.current.value.trim() !== ''
-				: !!getDraftMessage(useStore.getState(), roomId),
+	// Once the user has moved to another room, what was written there is its draft. The text just
+	// sent does not count: a send that fails at once is answered before React clears the composer
+	const composerHasOtherText = useCallback(
+		(sentMessage: string): boolean => {
+			const written = messageInputRef.current
+				? messageInputRef.current.value.trim()
+				: (getDraftMessage(useStore.getState(), roomId) ?? '');
+			return written !== '' && written !== sentMessage.trim();
+		},
 		[roomId]
 	);
 
@@ -147,7 +150,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 			const restore = (sent: boolean): void => {
 				if (sent) return;
 				const state = useStore.getState();
-				if (!composerHasText()) {
+				if (!composerHasOtherText(message)) {
 					setDraftMessage(roomId, message);
 					if (reference && !getReferenceMessage(state, roomId)) {
 						setReferenceMessage(roomId, reference);
@@ -158,7 +161,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 			// A send that rejects is unsent too
 			sending.then(restore, () => restore(false));
 		},
-		[composerHasText, notifyMessageNotSent, roomId, setDraftMessage, setReferenceMessage]
+		[composerHasOtherText, notifyMessageNotSent, roomId, setDraftMessage, setReferenceMessage]
 	);
 
 	const loadFiles = useLoadFiles(roomId);
@@ -269,7 +272,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 				(reason: DOMException) => {
 					unsettle();
 					errorHandler(reason, fileName);
-					if (released && description && !composerHasText()) {
+					if (released && description && !composerHasOtherText(description)) {
 						setDraftMessage(roomId, description);
 					}
 					reject(reason);
