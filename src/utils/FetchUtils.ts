@@ -265,7 +265,7 @@ export function sendAttachmentFetchAPI<T>(
 		if (err.message === 'version_mismatch' && retryCount < MAX_VERSION_MISMATCH_RETRIES) {
 			return sendAttachmentFetchAPI<T>(endpoint, file, fields, signal, retryCount + 1);
 		}
-		return Promise.reject(err);
+		throw err;
 	});
 }
 
