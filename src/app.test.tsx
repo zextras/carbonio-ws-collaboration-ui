@@ -13,10 +13,16 @@ import { MEETINGS_PATH } from './constants/appConstants';
 import * as api from './network/apis/InfoApi';
 import { setup } from './tests/test-utils';
 
+const CHATS_PATH = 'https://localhost/carbonio/chats';
+const MEETING_PAGE_PATH = `https://localhost/carbonio/${MEETINGS_PATH}meetingId`;
+
 describe('App tests', () => {
-	test('App is rendered when license is enabled', async () => {
+	beforeEach(() => {
 		Object.defineProperty(shell, 'IS_FOCUS_MODE', { value: true });
-		vi.spyOn(shell, 'useIsCarbonioCE').mockReturnValueOnce(false);
+		window.location.pathname = CHATS_PATH;
+	});
+
+	test('App is rendered when the user is licensed', async () => {
 		vi.spyOn(api, 'getLicense').mockResolvedValueOnce({ licensed: true });
 		const addRoute = vi.spyOn(shell, 'addRoute');
 		setup(<App />);
@@ -25,26 +31,44 @@ describe('App tests', () => {
 		});
 	});
 
-	test('App is not rendered when license is disabled', async () => {
-		vi.spyOn(shell, 'useIsCarbonioCE').mockReturnValueOnce(false);
-		vi.spyOn(api, 'getLicense').mockResolvedValueOnce({ licensed: false });
+	test('App is not rendered when the user is not licensed', async () => {
+		const getLicenseApi = vi.spyOn(api, 'getLicense').mockResolvedValueOnce({ licensed: false });
 		const { container } = setup(<App />);
 		await waitFor(() => {
-			expect(container).toBeEmptyDOMElement();
+			expect(getLicenseApi).toHaveBeenCalled();
+		});
+		expect(container).toBeEmptyDOMElement();
+	});
+
+	test('App is rendered when the license check fails', async () => {
+		vi.spyOn(api, 'getLicense').mockRejectedValueOnce(new Error('network'));
+		const addRoute = vi.spyOn(shell, 'addRoute');
+		setup(<App />);
+		await waitFor(() => {
+			expect(addRoute).toBeCalled();
 		});
 	});
 
-	test('Redirect to login when license is disabled and we are in meeting path', async () => {
-		Object.defineProperty(shell, 'IS_FOCUS_MODE', { value: true });
-		vi.spyOn(shell, 'useIsCarbonioCE').mockReturnValueOnce(false);
-		vi.spyOn(api, 'getLicense').mockResolvedValueOnce({ licensed: false });
-		window.location.pathname = `https://localhost/carbonio/${MEETINGS_PATH}meetingId`;
-
-		const assign = vi.spyOn(window.location, 'assign');
+	test('Meeting page is rendered without license check', async () => {
+		window.location.pathname = MEETING_PAGE_PATH;
+		const getLicenseApi = vi.spyOn(api, 'getLicense');
+		const addRoute = vi.spyOn(shell, 'addRoute');
 		setup(<App />);
 		await waitFor(() => {
-			expect(assign).toHaveBeenCalled();
+			expect(addRoute).toBeCalled();
 		});
+		expect(getLicenseApi).not.toHaveBeenCalled();
+	});
+
+	test('App is rendered without license check for anonymous and guest users', async () => {
+		vi.spyOn(shell, 'useAuthenticated').mockReturnValue(false);
+		const getLicenseApi = vi.spyOn(api, 'getLicense');
+		const addRoute = vi.spyOn(shell, 'addRoute');
+		setup(<App />);
+		await waitFor(() => {
+			expect(addRoute).toBeCalled();
+		});
+		expect(getLicenseApi).not.toHaveBeenCalled();
 	});
 
 	test('App is rendered without license check on Carbonio CE', async () => {

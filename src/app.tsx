@@ -6,28 +6,24 @@
 
 import React, { useEffect, useState } from 'react';
 
-import { IS_FOCUS_MODE, useIsCarbonioCE } from '@zextras/carbonio-shell-ui';
+import { IS_FOCUS_MODE, useAuthenticated, useIsCarbonioCE } from '@zextras/carbonio-shell-ui';
 
 import { MEETINGS_PATH } from './constants/appConstants';
 import MainApp from './MainApp';
 import { getLicense } from './network';
 
-const UnlicensedApp = (): null => {
-	useEffect(() => {
-		if (IS_FOCUS_MODE && window.location.pathname.includes(MEETINGS_PATH)) {
-			window.location.assign(`${window.location.origin}/static/login`);
-		}
-	}, []);
-	return null;
-};
+const isMeetingPage = (): boolean =>
+	IS_FOCUS_MODE && window.location.pathname.includes(MEETINGS_PATH);
 
 export default function App(): React.JSX.Element | null {
 	const [isLicensed, setIsLicensed] = useState<boolean | null>(null);
 
 	const isCarbonioCE = useIsCarbonioCE();
+	const authenticated = useAuthenticated();
+	const checkLicense = !isCarbonioCE && authenticated && !isMeetingPage();
 
 	useEffect(() => {
-		if (!isCarbonioCE) {
+		if (checkLicense) {
 			getLicense()
 				.then((response) => {
 					setIsLicensed(response.licensed);
@@ -36,11 +32,11 @@ export default function App(): React.JSX.Element | null {
 					setIsLicensed(true);
 				});
 		}
-	}, [isCarbonioCE]);
+	}, [checkLicense]);
 
-	if (!isCarbonioCE && isLicensed === null) {
-		return null;
+	if (!checkLicense) {
+		return <MainApp />;
 	}
 
-	return isCarbonioCE || isLicensed ? <MainApp /> : <UnlicensedApp />;
+	return isLicensed ? <MainApp /> : null;
 }
