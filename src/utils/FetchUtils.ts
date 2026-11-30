@@ -126,6 +126,8 @@ export const sendFileFetchAPI = (
 };
 
 export const UPLOAD_STALL_TIMEOUT_MS = 60_000;
+// Once the body is sent the server stores the file with no progress events: like the SDK upload backoff cap
+export const UPLOAD_ANSWER_TIMEOUT_MS = 10 * 60_000;
 
 const parseResponseHeaders = (raw: string): Headers => {
 	const headers = new Headers();
@@ -174,7 +176,7 @@ function sendAttachmentAttempt<T>(
 			listeners.abort();
 			action();
 		};
-		const armTimer = (): void => {
+		const armTimer = (timeout = UPLOAD_STALL_TIMEOUT_MS): void => {
 			clearTimeout(timer);
 			timer = setTimeout(
 				() =>
@@ -182,7 +184,7 @@ function sendAttachmentAttempt<T>(
 						xhr.abort();
 						reject(new DOMException('Upload attempt stalled', 'TimeoutError'));
 					}),
-				UPLOAD_STALL_TIMEOUT_MS
+				timeout
 			);
 		};
 
@@ -191,9 +193,9 @@ function sendAttachmentAttempt<T>(
 		const requestHeaders = buildHeaders();
 		requestHeaders.forEach((value, name) => xhr.setRequestHeader(name, value));
 		const options = { signal: listeners.signal };
-		xhr.upload.addEventListener('progress', armTimer, options);
-		xhr.upload.addEventListener('load', armTimer, options);
-		xhr.addEventListener('progress', armTimer, options);
+		xhr.upload.addEventListener('progress', () => armTimer(), options);
+		xhr.upload.addEventListener('load', () => armTimer(UPLOAD_ANSWER_TIMEOUT_MS), options);
+		xhr.addEventListener('progress', () => armTimer(), options);
 		xhr.addEventListener(
 			'error',
 			() => settle(() => reject(new TypeError('Failed to fetch'))),
@@ -243,8 +245,9 @@ function sendAttachmentAttempt<T>(
  * part with an explicit UTF-8 charset: a plain string part has no Content-Type,
  * and the backend reads it as US-ASCII, mangling accents and emoji.
  *
- * An attempt that shows no progress for `UPLOAD_STALL_TIMEOUT_MS` (while
- * sending the body or waiting for the answer) rejects with a `TimeoutError`,
+ * An attempt that shows no progress for `UPLOAD_STALL_TIMEOUT_MS` while
+ * sending the body, or gets no answer for `UPLOAD_ANSWER_TIMEOUT_MS` once the
+ * body is sent, rejects with a `TimeoutError`,
  * which the SDK retries with the same tempId, so a slow but alive upload of
  * any size is never cut; an abort of `signal` rejects with an `AbortError`,
  * which gives the upload up. The 422 of a version renegotiation is retried at

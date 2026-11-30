@@ -12,6 +12,7 @@ import {
 	RequestType,
 	sendAttachmentFetchAPI,
 	sendFileFetchAPI,
+	UPLOAD_ANSWER_TIMEOUT_MS,
 	UPLOAD_STALL_TIMEOUT_MS,
 	uploadFileFetchAPI,
 	wscApiVersionHeader
@@ -476,12 +477,13 @@ describe('FetchUtils', () => {
 			expect(await outcome).toMatchObject({ name: 'TimeoutError' });
 		});
 
-		test('rejects with a TimeoutError when the answer does not come after the body is sent', async () => {
+		test('once the body is sent, waits for the answer longer than a stall before a TimeoutError', async () => {
 			const outcome = outcomeOf(start());
 			const xhr = lastXhr();
 			await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT_MS - 1);
 			xhr.emitUploadLoad();
-			await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT_MS - 1);
+			// The server stores the file without progress events: a stall here would send it again
+			await vi.advanceTimersByTimeAsync(UPLOAD_ANSWER_TIMEOUT_MS - 1);
 			expect(xhr.abort).not.toHaveBeenCalled();
 
 			await vi.advanceTimersByTimeAsync(1);
