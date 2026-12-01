@@ -731,6 +731,17 @@ describe('chatClient façade', () => {
 
 		expect(settled).not.toHaveBeenCalled();
 		expect(useStore.getState().chatsRegistry['room-f'].messages).toHaveLength(1);
+
+		// Dropping the session rejects it, so the composer can give the text back
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		wscSdk.reset();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(settled).toHaveBeenCalledWith(false);
+		expect(errorSpy).toHaveBeenCalledWith(
+			'chatClient.sendChatMessage: message send failed',
+			expect.objectContaining({ name: 'ResetError' })
+		);
 	});
 
 	it('reads the last unread message before sending (v1 parity)', async () => {

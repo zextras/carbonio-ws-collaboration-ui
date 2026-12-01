@@ -12,10 +12,14 @@ import { UserEvent } from '@testing-library/user-event';
 import type { FirstAttemptOutcome } from '@zextras/carbonio-ws-collaboration-ui-sdk';
 
 import ConversationFooter from './ConversationFooter';
+import * as InfoApi from '../../../../network/apis/InfoApi';
 import * as api from '../../../../network/apis/RoomsApi';
 import { chatClient } from '../../../../network/chatClient/ChatClient';
 import { wscSdk } from '../../../../network/sdk/wscSdk';
-import { catchUpChatState } from '../../../../network/websocket/wsReconnectionHandler';
+import {
+	catchUpChatState,
+	handleChatReconnection
+} from '../../../../network/websocket/wsReconnectionHandler';
 import { xmppClient } from '../../../../network/xmpp/XMPPClient';
 import useStore from '../../../../store/Store';
 import {
@@ -35,6 +39,7 @@ import { RootStore } from '../../../../types/store/StoreTypes';
 import { User, UserType } from '../../../../types/store/UserTypes';
 import * as attachmentUtils from '../../../../utils/attachmentUtils';
 import { now } from '../../../../utils/dateUtils';
+import * as FetchUtils from '../../../../utils/FetchUtils';
 
 const iconNavigator2 = 'icon: Navigation2';
 const initText = 'we are gonna se';
@@ -1203,5 +1208,58 @@ describe('Reconnection on a WSC 2.0.0 backend', () => {
 			mockedMessage.stanzaId
 		);
 		expect(sendPlain).not.toHaveBeenCalled();
+	});
+
+	describe('A send still pending when the backend goes back to 1.x', () => {
+		const flipBackTo1x = (): void => {
+			vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: 'token' });
+			vi.spyOn(xmppClient, 'connect').mockImplementation(() => undefined);
+			useStore.getState().setApiVersion('1.6.14');
+			act(() => handleChatReconnection(true));
+		};
+
+		test('A message returns to the composer and a snackbar says it was not sent', async () => {
+			// No answer: the SDK keeps the send pending
+			vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}));
+			useStore.getState().setApiVersion('2.0.0');
+			const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+			const textArea = screen.getByRole('textbox');
+			await user.type(textArea, 'still pending');
+			await user.click(screen.getByTestId(iconNavigator2));
+			await waitFor(() => expect(textArea).toHaveValue(''));
+
+			const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			flipBackTo1x();
+
+			expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+			expect(textArea).toHaveValue('still pending');
+			expect(errorSpy).toHaveBeenCalledWith(
+				'chatClient.sendChatMessage: message send failed',
+				expect.objectContaining({ name: 'ResetError' })
+			);
+		});
+
+		test('An upload retried in the background loses its stop button and gives the caption back', async () => {
+			// An uncertain failure: the SDK schedules a retry and reports the first attempt as pending
+			vi.spyOn(FetchUtils, 'sendAttachmentFetchAPI').mockRejectedValue(
+				new TypeError('Failed to fetch')
+			);
+			useStore.getState().setApiVersion('2.0.0');
+			const { user } = storeSetupAdvanced();
+			await user.type(await screen.findByTestId('textAreaComposer'), 'a caption');
+			await user.upload(
+				screen.getByTestId('inputSelector') as HTMLInputElement,
+				new File(['hello'], 'hello.txt', { type: 'text/plain' })
+			);
+			await user.click(screen.getByTestId(iconNavigator2));
+			await waitFor(() => expect(screen.getByTestId('textAreaComposer')).toHaveValue(''));
+			expect(screen.getByTestId(iconCloseOutline)).toBeInTheDocument();
+
+			flipBackTo1x();
+
+			await waitFor(() => expect(screen.queryByTestId(iconCloseOutline)).not.toBeInTheDocument());
+			expect(screen.getByTestId('textAreaComposer')).toHaveValue('a caption');
+			expect(await screen.findByText('Something went wrong uploading hello.txt')).toBeVisible();
+		});
 	});
 });

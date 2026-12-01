@@ -52,8 +52,12 @@ describe('Composer upload chain on the real SDK', () => {
 		useStore.getState().addRooms([createMockRoom({ id: roomId })]);
 	});
 
-	afterEach(() => {
-		wscSdk.reset();
+	afterEach(async () => {
+		// The reset rejects the upload a test leaves pending: let the composer handle it here
+		await act(async () => {
+			wscSdk.reset();
+			await vi.advanceTimersByTimeAsync(0);
+		});
 		vi.useRealTimers();
 		mockSendAttachmentFetchAPI.mockReset().mockImplementation(() => Promise.resolve({}));
 	});
