@@ -160,7 +160,7 @@ export const getOneToOneRoomIdWith = (state: RootStore, userId: string): string 
 		(room) =>
 			room.type === RoomType.ONE_TO_ONE &&
 			!room.placeholder &&
-			!!find(room.members, (member) => member.userId === userId)
+			!!room.members?.some((member) => member.userId === userId)
 	)?.id;
 
 const userIds: string[] = [];
