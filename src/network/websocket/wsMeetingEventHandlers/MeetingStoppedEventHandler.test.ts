@@ -13,6 +13,9 @@ import { MeetingStoppedEvent } from '../../../types/network/websocket/wsMeetingE
 import { MessageType, OperationType } from '../../../types/store/ChatsRegistryTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
 
+// Server ids of the system events: the read marker only takes server ids
+const SYS_END_ID = 'd53a90da-37b3-51f5-9c5a-a4a26b3bf036';
+
 const SENT_DATE = '2023-01-01T00:00:00.000Z';
 const oneToOneRoom = createMockRoom({
 	id: 'oneToOneRoomId',
@@ -87,13 +90,13 @@ describe('MeetingStoppedEventHandler system line on a v2 backend', () => {
 		meetingStoppedEventHandler({
 			...oneToOneEvent,
 			endedBy: 'otherUserId',
-			systemEventId: 'sys-end',
+			systemEventId: SYS_END_ID,
 			systemEventCreatedAt: SENT_DATE,
 			durationSec: 300
 		});
 
 		expect(useStore.getState().chatsRegistry[oneToOneRoom.id]?.lastMessage).toMatchObject({
-			id: 'sys-end',
+			id: SYS_END_ID,
 			type: MessageType.CONFIGURATION_MSG,
 			operation: OperationType.MEETING_ENDED,
 			value: '300',
@@ -105,13 +108,13 @@ describe('MeetingStoppedEventHandler system line on a v2 backend', () => {
 		meetingStoppedEventHandler({
 			...oneToOneEvent,
 			endedBy: 'myUserId',
-			systemEventId: 'sys-end',
+			systemEventId: SYS_END_ID,
 			systemEventCreatedAt: SENT_DATE,
 			durationSec: 300
 		});
 
 		const registry = useStore.getState().chatsRegistry[oneToOneRoom.id];
-		expect(registry?.lastMessage?.id).toBe('sys-end');
+		expect(registry?.lastMessage?.id).toBe(SYS_END_ID);
 		expect(registry?.unread ?? 0).toBe(0);
 	});
 });

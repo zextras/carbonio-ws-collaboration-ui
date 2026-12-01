@@ -12,7 +12,7 @@ import { MeetingStoppedEvent } from '../../../types/network/websocket/wsMeetingE
 import { RoomType } from '../../../types/store/RoomTypes';
 import { isWscPure } from '../../chatClient/ChatClient';
 import { wscSdk } from '../../sdk/wscSdk';
-import { notifyConfigRow } from '../configRowEffects';
+import { isLineInStore, notifyConfigRow } from '../configRowEffects';
 
 export const meetingStoppedEventHandler = (event: MeetingStoppedEvent): void => {
 	const state = useStore.getState();
@@ -25,9 +25,10 @@ export const meetingStoppedEventHandler = (event: MeetingStoppedEvent): void => 
 
 	// The v2 event carries the line's author (`endedBy`) and the call duration; v1 lands the line from XMPP
 	if (meeting && isWscPure()) {
+		const alreadyInStore = isLineInStore(meeting.roomId, event.systemEventId);
 		const row = wscSdk.handleMeetingStopped(event as WireMeetingStoppedEvent, meeting.roomId);
 		if (row) {
-			notifyConfigRow(row);
+			notifyConfigRow(row, alreadyInStore);
 		}
 	}
 

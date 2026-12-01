@@ -33,6 +33,7 @@ import MessageArea from './MessageArea';
 import { IME_LANGUAGES, MESSAGE_CHAR_LIMIT } from '../../../../constants/messageConstants';
 import useLoadFiles from '../../../../hooks/useLoadFiles';
 import useMessage from '../../../../hooks/useMessage';
+import useMessageNotSentSnackbar from '../../../../hooks/useMessageNotSentSnackbar';
 import { addRoomAttachment } from '../../../../network';
 import { chatClient } from '../../../../network/chatClient/ChatClient';
 import {
@@ -41,6 +42,7 @@ import {
 	getReferenceMessage
 } from '../../../../store/selectors/ActiveConversationsSelectors';
 import { getLastMessageSelector } from '../../../../store/selectors/ChatsRegistrySelectors';
+import { getOneToOneRoomIdWith } from '../../../../store/selectors/RoomsSelectors';
 import { getAttribute, getUserId } from '../../../../store/selectors/SessionSelectors';
 import { getIsUserGuest } from '../../../../store/selectors/UsersSelectors';
 import useStore from '../../../../store/Store';
@@ -96,7 +98,6 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 	const uploadAbortedLabel = t('attachments.uploadAborted', 'Upload has been interrupted');
 	const stopUploadLabel = t('attachments.stopUpload', 'Stop upload');
 	const actionLabel = t('action.understood', 'Understood');
-	const messageNotSentLabel = t('feedback.messageNotSent', 'Message not sent. Please try again');
 
 	const myUserId = useStore(getUserId);
 	const isUserGuest = useStore((store) => getIsUserGuest(store, myUserId ?? ''));
@@ -127,17 +128,29 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 	const [deleteMessageModalStatus, setDeleteMessageModalStatus] = useState(false);
 
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
+	const notifyMessageNotSent = useMessageNotSentSnackbar();
 
 	const messageInputRef = useRef<HTMLTextAreaElement>(null);
 
-	// Once the user has moved to another room, what was written there is its draft
-	const composerHasText = useCallback(
-		(): boolean =>
-			messageInputRef.current
-				? messageInputRef.current.value.trim() !== ''
-				: !!getDraftMessage(useStore.getState(), roomId),
+	// Once the user has moved to another room, what was written there is its draft. The text just
+	// sent does not count: a send that fails at once is answered before React clears the composer
+	const composerHasOtherText = useCallback(
+		(sentMessage: string, draftRoomId = roomId): boolean => {
+			const written = messageInputRef.current
+				? messageInputRef.current.value.trim()
+				: (getDraftMessage(useStore.getState(), draftRoomId) ?? '');
+			return written !== '' && written !== sentMessage.trim();
+		},
 		[roomId]
 	);
+
+	// The first message of a new 1:1 leaves from its placeholder, removed once the room is created
+	const getDraftRoomId = useCallback((): string => {
+		const state = useStore.getState();
+		const placeholderUserId = roomId.split('placeholder-')[1];
+		if (!placeholderUserId || state.rooms[roomId]) return roomId;
+		return getOneToOneRoomIdWith(state, placeholderUserId) ?? roomId;
+	}, [roomId]);
 
 	// Like a failed upload, an unsent message goes back to the composer, with the quote of a
 	// reply, unless something else has been written in the meantime
@@ -146,27 +159,22 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 			const restore = (sent: boolean): void => {
 				if (sent) return;
 				const state = useStore.getState();
-				if (!composerHasText()) {
-					setDraftMessage(roomId, message);
-					if (reference && !getReferenceMessage(state, roomId)) {
-						setReferenceMessage(roomId, reference);
+				const draftRoomId = getDraftRoomId();
+				if (!composerHasOtherText(message, draftRoomId)) {
+					setDraftMessage(draftRoomId, message);
+					if (reference && !getReferenceMessage(state, draftRoomId)) {
+						setReferenceMessage(draftRoomId, reference);
 					}
 				}
-				createSnackbar({
-					key: new Date().toLocaleString(),
-					severity: 'error',
-					label: messageNotSentLabel,
-					hideButton: true
-				});
+				notifyMessageNotSent();
 			};
 			// A send that rejects is unsent too
 			sending.then(restore, () => restore(false));
 		},
 		[
-			composerHasText,
-			createSnackbar,
-			messageNotSentLabel,
-			roomId,
+			composerHasOtherText,
+			getDraftRoomId,
+			notifyMessageNotSent,
 			setDraftMessage,
 			setReferenceMessage
 		]
@@ -280,7 +288,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 				(reason: DOMException) => {
 					unsettle();
 					errorHandler(reason, fileName);
-					if (released && description && !composerHasText()) {
+					if (released && description && !composerHasOtherText(description)) {
 						setDraftMessage(roomId, description);
 					}
 					reject(reason);
@@ -314,7 +322,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 		(
 			referenceMessage: ReferenceMessage,
 			message: string,
-			completeReferenceMessage: TextMessage
+			completeReferenceMessage: TextMessage | undefined
 		): void => {
 			switch (referenceMessage.actionType) {
 				case messageActionType.REPLY: {
@@ -335,13 +343,17 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 					// If a text message (not an attachment description) is completely removed, open the delete dialog
 					if (message === '' && !referenceMessage.attachment) {
 						setDeleteMessageModalStatus(true);
-					} else if (completeReferenceMessage.text !== message) {
+					} else if (completeReferenceMessage?.text !== message) {
 						// Avoid to send correction if text doesn't change
-						chatClient.sendChatMessageEdit(
-							roomId,
+						restoreIfUnsent(
+							chatClient.sendChatMessageEdit(
+								roomId,
+								message,
+								referenceMessage.stanzaId,
+								completeReferenceMessage?.editedStanzaId ?? referenceMessage.stanzaId
+							),
 							message,
-							referenceMessage.stanzaId,
-							completeReferenceMessage.editedStanzaId ?? referenceMessage.stanzaId
+							referenceMessage
 						);
 						unsetReferenceMessage(roomId);
 					} else {
@@ -388,7 +400,11 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 					setDraftMessage(roomId, message);
 					setIsUploading(false);
 				});
-		} else if (referenceMessage && completeReferenceMessage?.type === MessageType.TEXT_MSG) {
+		} else if (
+			referenceMessage &&
+			// Not in store while the history reloads after a reconnection: the reference is enough
+			(!completeReferenceMessage || completeReferenceMessage.type === MessageType.TEXT_MSG)
+		) {
 			actionToPerformBasedOnType(referenceMessage, message, completeReferenceMessage);
 			setDraftMessage(roomId);
 			setTextMessage('');

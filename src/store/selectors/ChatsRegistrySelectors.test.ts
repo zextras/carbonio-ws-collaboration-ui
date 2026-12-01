@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { getMyLastReaction } from './ChatsRegistrySelectors';
+import { getMyLastReaction, isAfterMyLastMarker } from './ChatsRegistrySelectors';
 import { createMockMessageFastening } from '../../tests/createMock';
 import { FasteningAction, MessageFastening } from '../../types/store/ChatsRegistryTypes';
 import useStore from '../Store';
@@ -69,5 +69,33 @@ describe('getMyLastReaction', () => {
 		useStore.getState().setApiVersion('1.6.14');
 		seed(reaction('r2', 2000, '❤️'), reaction('r1', 1000, '👍'));
 		expect(getMyLastReaction(useStore.getState(), roomId, stanzaId)).toBe('👍');
+	});
+});
+
+describe('isAfterMyLastMarker', () => {
+	const roomId = 'room-marker';
+
+	const readUpTo = (markerDate: number): void => {
+		useStore.getState().setLoginInfo({ id: 'me', name: 'Me' });
+		useStore
+			.getState()
+			.updateReadStatus(roomId, [
+				{ from: 'me', messageId: 'msg-read', markerDate, type: 'displayed' }
+			]);
+	};
+
+	test('A row in a room the user never read is unread', () => {
+		useStore.getState().setLoginInfo({ id: 'me', name: 'Me' });
+		expect(isAfterMyLastMarker(useStore.getState(), 'room-never-read', 1000)).toBe(true);
+	});
+
+	test('A row newer than the own marker is unread', () => {
+		readUpTo(1000);
+		expect(isAfterMyLastMarker(useStore.getState(), roomId, 2000)).toBe(true);
+	});
+
+	test('A row as old as the own marker is read', () => {
+		readUpTo(1000);
+		expect(isAfterMyLastMarker(useStore.getState(), roomId, 1000)).toBe(false);
 	});
 });

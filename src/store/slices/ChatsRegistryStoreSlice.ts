@@ -7,6 +7,7 @@
 
 import { produce } from 'immer';
 import { find, findIndex, forEach, map, orderBy, partition, remove, some, uniqBy } from 'lodash';
+import { validate as isServerId } from 'uuid';
 import { StateCreator } from 'zustand';
 
 import { PLACEHOLDER_STANZA_PREFIX } from '../../constants/messageConstants';
@@ -147,13 +148,42 @@ const addBackfillRequestToQueue = (queue: BackfillRequest[], request: BackfillRe
  * Which messages after the own marker make the unread count: the others' text
  * messages, plus the configuration rows: all of them on v1, like MongooseIM
  * did, only the ones authored by others on v2, like the WSC backend counts the
- * system lines.
+ * system lines, and only with a server id: the read marker never lands on the
+ * others (see readMessageViaSdk).
  */
 const countsAsUnread = (msg: Message, isWscPure: boolean): boolean => {
 	if (msg.type === MessageType.CONFIGURATION_MSG) {
-		return !isWscPure || !isMyId(msg.from);
+		return !isWscPure || (!isMyId(msg.from) && isServerId(msg.id));
 	}
 	return msg.type === MessageType.TEXT_MSG && !isMyId(msg.from);
+};
+
+/**
+ * v2, a marker of mine on a row not in store (read on another device): the rows in store are only
+ * a part of the unread ones. Past the last message nothing is unread; before it, only the rows in
+ * store that the marker passes are known to be read now, so they come off the server count.
+ * Undefined when the marker row is in store: the rows after it are all loaded, live or in the same
+ * pages, and the count is theirs.
+ */
+const unreadAfterUnloadedOwnMarker = (
+	{ messages, lastMessage, unread }: Pick<ChatRegistry, 'messages' | 'lastMessage' | 'unread'>,
+	isWscPure: boolean,
+	myMarker: Marker | undefined,
+	previousOwnDate: number | undefined
+): number | undefined => {
+	if (!isWscPure || !myMarker || find(messages, { id: myMarker.messageId })) {
+		return undefined;
+	}
+	if (lastMessage && !isStrictlyBefore(myMarker.markerDate, lastMessage.date)) {
+		return 0;
+	}
+	const nowRead = messages.filter(
+		(msg) =>
+			countsAsUnread(msg, true) &&
+			(previousOwnDate === undefined || msg.date > previousOwnDate) &&
+			msg.date <= myMarker.markerDate
+	).length;
+	return Math.max(0, unread - nowRead);
 };
 
 export const useChatsRegistryStoreSlice: StateCreator<
@@ -402,6 +432,7 @@ export const useChatsRegistryStoreSlice: StateCreator<
 
 				// Set a member marker only when it's a new marker, or it is more recent than other
 				const myId = draft.session.id;
+				const previousOwnDate = markers[myId ?? '']?.markerDate;
 				let ownMarkerChanged = false;
 				forEach(newMarkers, (marker) => {
 					const existing = markers[marker.from];
@@ -444,6 +475,18 @@ export const useChatsRegistryStoreSlice: StateCreator<
 					return;
 				}
 				const myMarker = myId ? draft.chatsRegistry[roomId]?.markers[myId] : undefined;
+				// Read on another device, the marker row can be missing: see unreadAfterUnloadedOwnMarker
+				const registry = draft.chatsRegistry[roomId];
+				const unloadedUnread = unreadAfterUnloadedOwnMarker(
+					registry,
+					isWscPure,
+					myMarker,
+					previousOwnDate
+				);
+				if (unloadedUnread !== undefined) {
+					registry.unread = unloadedUnread;
+					return;
+				}
 				const lastMarkedDate = myMarker
 					? (find(messages, { id: myMarker.messageId })?.date ?? myMarker.markerDate)
 					: undefined;

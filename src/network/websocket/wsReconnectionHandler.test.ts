@@ -23,6 +23,8 @@ import { BOOT_INBOX_TIMEOUT_MS } from '../chatClient/inboxRefresh';
 import { wscSdk } from '../sdk/wscSdk';
 import { xmppClient } from '../xmpp/XMPPClient';
 
+const FRESH_TOKEN = 'fresh-token';
+
 describe('wsReconnectionHandler', () => {
 	afterEach(() => {
 		wscSdk.reset();
@@ -45,6 +47,29 @@ describe('wsReconnectionHandler', () => {
 		// re-requested; the open conversation reloads reactively
 		expect(useStore.getState().chatsRegistry).toEqual({});
 		expect(inboxSpy).toHaveBeenCalledTimes(1);
+	});
+
+	test('The catch-up keeps what the user is writing in every room and reloads the history', () => {
+		useStore.getState().setApiVersion('2.0.0');
+		useStore
+			.getState()
+			.addRooms([createMockRoom({ id: 'room-a' }), createMockRoom({ id: 'room-b' })]);
+		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		const store = useStore.getState();
+		store.setDraftMessage('room-a', 'half a sentence');
+		store.setHistoryIsFullyLoaded('room-a');
+		store.setHistoryLoadDisabled('room-a', true);
+		store.addFilesToAttach('room-b', [
+			{ fileId: 'f1', file: new File(['x'], 'x.txt'), localUrl: 'blob:x' }
+		]);
+
+		catchUpChatState();
+
+		const conversations = useStore.getState().activeConversations;
+		expect(conversations['room-a'].draftMessage?.text).toBe('half a sentence');
+		expect(conversations['room-a'].isHistoryFullyLoaded).toBeUndefined();
+		expect(conversations['room-a'].isHistoryLoadDisabled).toBeUndefined();
+		expect(conversations['room-b'].filesToAttach).toHaveLength(1);
 	});
 
 	test('On 1.6.x the catch-up is a no-op: strophe owns its own reconnection routine', () => {
@@ -96,16 +121,33 @@ describe('wsReconnectionHandler', () => {
 		useStore
 			.getState()
 			.updateHistory('room-b', [createMockTextMessage({ id: 'm2', roomId: 'room-b' })]);
-		const tokenSpy = vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: 'fresh-token' });
+		const tokenSpy = vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: FRESH_TOKEN });
 		const connectSpy = vi.spyOn(xmppClient, 'connect').mockImplementation(() => undefined);
 		const resetSdkSpy = vi.spyOn(wscSdk, 'reset').mockImplementation(() => undefined);
 
 		handleChatReconnection(true); // the gate said 2.0.0 before the realignment
 
-		await vi.waitFor(() => expect(connectSpy).toHaveBeenCalledWith('fresh-token'));
+		await vi.waitFor(() => expect(connectSpy).toHaveBeenCalledWith(FRESH_TOKEN));
 		expect(tokenSpy).toHaveBeenCalledTimes(1);
 		expect(resetSdkSpy).toHaveBeenCalledTimes(1);
 		expect(useStore.getState().chatsRegistry).toEqual({});
+	});
+
+	test('A backward flip before the first WebsocketConnected cancels the boot inbox timer', async () => {
+		vi.useFakeTimers();
+		useStore.getState().setApiVersion('2.0.0');
+		const inboxSpy = vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: FRESH_TOKEN });
+		vi.spyOn(xmppClient, 'connect').mockImplementation(() => undefined);
+		chatClient.connect('token');
+
+		useStore.getState().setApiVersion('1.6.14'); // realigned by _onOpen from the sub-protocol
+		handleChatReconnection(true);
+		await vi.advanceTimersByTimeAsync(2 * BOOT_INBOX_TIMEOUT_MS);
+
+		// No v2 inbox against the 1.6.x backend while the XMPP stack boots
+		expect(inboxSpy).not.toHaveBeenCalled();
+		vi.useRealTimers();
 	});
 
 	test('A backward flip with a failing token fetch flags the chats backend as down', async () => {
@@ -175,7 +217,7 @@ describe('wsReconnectionHandler', () => {
 		vi.useFakeTimers();
 		useStore.getState().setApiVersion('2.0.0');
 		const inboxSpy = vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
-		const resetSpy = vi.spyOn(useStore.getState(), 'resetXmppData');
+		const resetSpy = vi.spyOn(useStore.getState(), 'resetChatData');
 
 		chatClient.connect('token');
 		handleChatReconnection(true);
@@ -234,7 +276,7 @@ describe('wsReconnectionHandler', () => {
 		useStore.getState().setApiVersion('2.0.0');
 		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
 		const order: Array<string> = [];
-		vi.spyOn(useStore.getState(), 'resetXmppData').mockImplementation(() => {
+		vi.spyOn(useStore.getState(), 'resetChatData').mockImplementation(() => {
 			order.push('reset');
 		});
 		vi.spyOn(wscSdk, 'retryPendingSends').mockImplementation(() => {

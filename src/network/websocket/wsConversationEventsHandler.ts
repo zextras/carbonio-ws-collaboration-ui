@@ -11,7 +11,7 @@ import type {
 	WireRoomPictureDeletedEvent
 } from '@zextras/carbonio-ws-collaboration-ui-sdk';
 
-import { notifyConfigRow } from './configRowEffects';
+import { isLineInStore, notifyConfigRow } from './configRowEffects';
 import { refreshPresence } from './presenceRefresh';
 import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
 import { getMeetingIdFromRoom } from '../../store/selectors/RoomsSelectors';
@@ -40,9 +40,10 @@ function landMemberAddedLine(event: RoomMemberAddedEvent): void {
 	if (!isWscPure()) {
 		return;
 	}
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const row = wscSdk.handleRoomMemberAdded(event as WireRoomMemberAddedEvent);
 	if (row) {
-		notifyConfigRow(row);
+		notifyConfigRow(row, alreadyInStore);
 	}
 }
 
@@ -50,9 +51,10 @@ function landMemberRemovedLine(event: RoomMemberRemovedEvent): void {
 	if (!isWscPure()) {
 		return;
 	}
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const row = wscSdk.handleRoomMemberRemoved(event);
 	if (row) {
-		notifyConfigRow(row);
+		notifyConfigRow(row, alreadyInStore);
 	}
 }
 
@@ -65,11 +67,12 @@ function onRoomNameChanged(event: RoomNameChangedEvent): void {
 		useStore.getState().editRoom(event.roomId, { name: event.name });
 		return;
 	}
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const { row, applied } = wscSdk.handleRoomNameChanged(event as WireRoomNameChangedEvent);
 	if (applied) {
 		useStore.getState().editRoom(event.roomId, { name: event.name });
 	}
-	notifyConfigRow(row);
+	notifyConfigRow(row, alreadyInStore);
 }
 
 function onRoomDescriptionChanged(event: RoomDescriptionChangedEvent): void {
@@ -77,22 +80,24 @@ function onRoomDescriptionChanged(event: RoomDescriptionChangedEvent): void {
 		useStore.getState().editRoom(event.roomId, { description: event.description });
 		return;
 	}
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const { row, applied } = wscSdk.handleRoomDescriptionChanged(
 		event as WireRoomDescriptionChangedEvent
 	);
 	if (applied) {
 		useStore.getState().editRoom(event.roomId, { description: event.description });
 	}
-	notifyConfigRow(row);
+	notifyConfigRow(row, alreadyInStore);
 }
 
 function landRoomPictureChangedLine(event: RoomPictureChangedEvent): void {
 	if (!isWscPure()) {
 		return;
 	}
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const row = wscSdk.handleRoomPictureChanged(event as WireRoomPictureChangedEvent);
 	if (row) {
-		notifyConfigRow(row);
+		notifyConfigRow(row, alreadyInStore);
 	}
 }
 
@@ -100,9 +105,10 @@ function landRoomPictureDeletedLine(event: RoomPictureDeletedEvent): void {
 	if (!isWscPure()) {
 		return;
 	}
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const row = wscSdk.handleRoomPictureDeleted(event as WireRoomPictureDeletedEvent);
 	if (row) {
-		notifyConfigRow(row);
+		notifyConfigRow(row, alreadyInStore);
 	}
 }
 
@@ -111,9 +117,10 @@ function landHistoryClearedLine(event: RoomHistoryClearedEvent): void {
 	if (!isWscPure()) {
 		return;
 	}
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const row = wscSdk.handleRoomHistoryCleared(event);
 	if (row) {
-		notifyConfigRow(row);
+		notifyConfigRow(row, alreadyInStore);
 	}
 }
 

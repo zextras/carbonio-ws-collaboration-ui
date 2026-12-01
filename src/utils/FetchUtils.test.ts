@@ -12,6 +12,7 @@ import {
 	RequestType,
 	sendAttachmentFetchAPI,
 	sendFileFetchAPI,
+	UPLOAD_ANSWER_TIMEOUT_MS,
 	UPLOAD_STALL_TIMEOUT_MS,
 	uploadFileFetchAPI,
 	wscApiVersionHeader
@@ -127,6 +128,37 @@ describe('FetchUtils', () => {
 		(global.fetch as Mock).mockResolvedValueOnce(mockValidResp);
 		await fetchAPI('test', RequestType.GET);
 		expect(global.fetch).toHaveBeenCalledTimes(2);
+	});
+
+	test('Two calls in flight that both get the 422 of the renegotiation both retry', async () => {
+		useStore.getState().setApiVersion('2.0.0');
+		const versionMismatch = {
+			ok: false,
+			status: 422,
+			headers: {
+				get: (header: string): string | undefined =>
+					header === wscApiVersionHeader ? '1.6.0' : undefined
+			}
+		};
+		const valid = {
+			ok: true,
+			status: 200,
+			json: (): Record<string, never> => ({}),
+			headers: { get: (): string => 'application/json' }
+		};
+		(global.fetch as Mock)
+			.mockResolvedValueOnce(versionMismatch)
+			.mockResolvedValueOnce(versionMismatch)
+			.mockResolvedValueOnce(valid)
+			.mockResolvedValueOnce(valid);
+
+		const results = await Promise.allSettled([
+			fetchAPI('first', RequestType.GET),
+			fetchAPI('second', RequestType.GET)
+		]);
+
+		expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+		expect(global.fetch).toHaveBeenCalledTimes(4);
 	});
 
 	test('Stop retrying after max retries on persistent version mismatch', async () => {
@@ -420,11 +452,14 @@ describe('FetchUtils', () => {
 			const result = start();
 			const xhr = lastXhr();
 
-			for (let elapsed = 0; elapsed < 10 * 60_000; elapsed += 50_000) {
-				// eslint-disable-next-line no-await-in-loop
+			// Some progress every 50 s, for 10 minutes
+			const keepSending = async (steps: number): Promise<void> => {
+				if (steps === 0) return;
 				await vi.advanceTimersByTimeAsync(50_000);
 				xhr.emitUploadProgress();
-			}
+				await keepSending(steps - 1);
+			};
+			await keepSending((10 * 60_000) / 50_000);
 			xhr.emitUploadLoad();
 			xhr.respond(201, { id: 'm1' });
 
@@ -445,12 +480,13 @@ describe('FetchUtils', () => {
 			expect(await outcome).toMatchObject({ name: 'TimeoutError' });
 		});
 
-		test('rejects with a TimeoutError when the answer does not come after the body is sent', async () => {
+		test('once the body is sent, waits for the answer longer than a stall before a TimeoutError', async () => {
 			const outcome = outcomeOf(start());
 			const xhr = lastXhr();
 			await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT_MS - 1);
 			xhr.emitUploadLoad();
-			await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT_MS - 1);
+			// The server stores the file without progress events: a stall here would send it again
+			await vi.advanceTimersByTimeAsync(UPLOAD_ANSWER_TIMEOUT_MS - 1);
 			expect(xhr.abort).not.toHaveBeenCalled();
 
 			await vi.advanceTimersByTimeAsync(1);
@@ -488,6 +524,24 @@ describe('FetchUtils', () => {
 			const error = await outcome;
 			expect(error).toBeInstanceOf(TypeError);
 			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		test('retries at once with the renegotiated version when the answer is the 422 of a renegotiation', async () => {
+			act(() => {
+				useStore.getState().setSupportedVersions(['1.6.0', '2.0.0']);
+				useStore.getState().setApiVersion('2.0.0');
+			});
+			const result = start();
+			const first = lastXhr();
+			first.status = 422;
+			first.responseHeaders = `${wscApiVersionHeader}: 1.6.0\r\n`;
+			first.dispatchEvent(new Event('load'));
+			await vi.waitFor(() => expect(FakeXhr.instances).toHaveLength(2));
+
+			lastXhr().respond(201, { id: 'msg-1' });
+
+			await expect(result).resolves.toEqual({ id: 'msg-1' });
+			expect(lastXhr().headers[wscApiVersionHeader.toLowerCase()]).toBe('1.6.0');
 		});
 
 		test('rejects with the status of a non-2xx answer', async () => {

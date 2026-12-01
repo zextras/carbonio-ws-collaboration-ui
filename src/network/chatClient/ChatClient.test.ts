@@ -20,7 +20,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import { chatClient, isWscPure } from './ChatClient';
+import { chatClient, HISTORY_RETRY_DELAY_MS, isWscPure } from './ChatClient';
 import { downloadChatExport } from './chatExportDownload';
 import { BOOT_INBOX_TIMEOUT_MS, refreshInboxSerialized } from './inboxRefresh';
 import { PLACEHOLDER_STANZA_PREFIX } from '../../constants/messageConstants';
@@ -481,7 +481,7 @@ describe('chatClient façade', () => {
 		);
 	});
 
-	it('logs and keeps the loader disabled on a failing history page (v1 parity)', async () => {
+	it('logs a failing history page and enables the loader again after a pause', async () => {
 		useStore.getState().setApiVersion('2.0.0');
 		useStore.getState().addRooms([createMockRoom({ id: 'room-err' })]);
 		// The loader disables itself synchronously before calling the façade
@@ -496,8 +496,10 @@ describe('chatClient façade', () => {
 			'chatClient.requestHistory: timeline hydration failed',
 			expect.any(Error)
 		);
-		// Only the success path re-enables it — the v1 callback did the same
+		// Not at once: the loader would ask again in a loop while the backend is down
 		expect(useStore.getState().activeConversations['room-err']?.isHistoryLoadDisabled).toBe(true);
+		await vi.advanceTimersByTimeAsync(HISTORY_RETRY_DELAY_MS);
+		expect(useStore.getState().activeConversations['room-err']?.isHistoryLoadDisabled).toBe(false);
 	});
 
 	it('omits the synthetic client-clock bound on the first load, keeps a real anchor', async () => {
@@ -745,6 +747,17 @@ describe('chatClient façade', () => {
 
 		expect(settled).not.toHaveBeenCalled();
 		expect(useStore.getState().chatsRegistry['room-f'].messages).toHaveLength(1);
+
+		// Dropping the session rejects it, so the composer can give the text back
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		wscSdk.reset();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(settled).toHaveBeenCalledWith(false);
+		expect(errorSpy).toHaveBeenCalledWith(
+			'chatClient.sendChatMessage: message send failed',
+			expect.objectContaining({ name: 'ResetError' })
+		);
 	});
 
 	it('reads the last unread message before sending (v1 parity)', async () => {
@@ -1361,6 +1374,27 @@ describe('chatClient façade', () => {
 
 		expect((global.fetch as Mock).mock.calls).toHaveLength(1);
 		expect(useStore.getState().activeConversations['room-jf']?.isHistoryFullyLoaded).toBeTruthy();
+	});
+
+	it('breaks the jump walk when nothing confirmed is in store and a page adds nothing', async () => {
+		useStore.getState().setApiVersion('2.0.0');
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		useStore.getState().addRooms([createMockRoom({ id: 'room-je', createdAt: AUG_FIRST_MORNING })]);
+		// A page that writes nothing and does not end the history; bounded here so the walk ends anyway
+		const fetchTimeline = vi.spyOn(wscSdk, 'fetchTimeline').mockImplementation(async () => {
+			if (fetchTimeline.mock.calls.length >= 5) {
+				useStore.getState().setHistoryIsFullyLoaded('room-je');
+			}
+		});
+
+		await chatClient.requestMessageResultHistoryToId('room-je', 'msg-ghost');
+
+		// One page that adds nothing is enough to tell the walk is stuck
+		expect(fetchTimeline).toHaveBeenCalledTimes(1);
+		expect(warnSpy).toHaveBeenCalledWith(
+			'chatClient.requestMessageResultHistoryToId: pagination stalled',
+			'room-je'
+		);
 	});
 
 	it('breaks the jump walk when a page moves nothing (defensive stall guard)', async () => {

@@ -123,6 +123,28 @@ describe('WebSocketClient', () => {
 		expect(handleChatReconnection).toHaveBeenCalledWith(false);
 	});
 
+	test('A re-connection whose random backoff is 0 still triggers the chat catch-up', () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0);
+		const wsClient = new WebSocketClient();
+		wsClient.connect();
+		wsClient._onOpen();
+
+		wsClient._onClose();
+		wsClient._onOpen();
+
+		expect(handleChatReconnection).toHaveBeenCalledTimes(1);
+	});
+
+	test('The first connection after a failed attempt is not a re-connection', () => {
+		const wsClient = new WebSocketClient();
+		wsClient.connect();
+
+		wsClient._onClose();
+		wsClient._onOpen();
+
+		expect(handleChatReconnection).not.toHaveBeenCalled();
+	});
+
 	test('A re-connection reports the stack the chat booted on when a REST call has already renegotiated the version', () => {
 		useStore.getState().setApiVersion('1.6.16');
 		vi.spyOn(xmppClient, 'connect').mockImplementation(() => undefined);
@@ -133,7 +155,7 @@ describe('WebSocketClient', () => {
 		useStore.getState().setApiVersion('2.0.0');
 		wsClient._webSocket = { ...wsClient._webSocket, protocol: '2.0.0' } as WebSocket;
 
-		wsClient._reconnectionTime = 4000;
+		wsClient._hasConnected = true;
 		wsClient._onOpen();
 
 		expect(handleChatReconnection).toHaveBeenLastCalledWith(false);

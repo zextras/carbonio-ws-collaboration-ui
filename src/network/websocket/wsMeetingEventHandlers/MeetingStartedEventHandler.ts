@@ -11,7 +11,7 @@ import { MeetingStartedEvent } from '../../../types/network/websocket/wsMeetingE
 import { RoomType } from '../../../types/store/RoomTypes';
 import { isWscPure } from '../../chatClient/ChatClient';
 import { wscSdk } from '../../sdk/wscSdk';
-import { notifyConfigRow } from '../configRowEffects';
+import { isLineInStore, notifyConfigRow } from '../configRowEffects';
 
 export const meetingStartedEventHandler = (event: MeetingStartedEvent): void => {
 	const state = useStore.getState();
@@ -21,9 +21,10 @@ export const meetingStartedEventHandler = (event: MeetingStartedEvent): void => 
 	const meeting = find(state.meetings, (meeting) => meeting.id === event.meetingId);
 	const room = find(state.rooms, (room) => room.id === meeting?.roomId);
 	if (meeting && isWscPure()) {
+		const alreadyInStore = isLineInStore(meeting.roomId, event.systemEventId);
 		const row = wscSdk.handleMeetingStarted(event, meeting.roomId);
 		if (row) {
-			notifyConfigRow(row);
+			notifyConfigRow(row, alreadyInStore);
 		}
 	}
 	const isMeetingStartedByMe = event.starterUser === state.session.id;

@@ -438,6 +438,34 @@ describe('Chat', () => {
 				).toBeVisible();
 			});
 
+			it('should show the pinned message again after the WSC 2.0.0 catch-up keeps the conversation', () => {
+				const mockedTextMessage = createMockTextMessage({
+					id: 'idSimpleTextMessage',
+					roomId: mockedRoom.id
+				});
+
+				const store: RootStore = useStore.getState();
+				store.updateHistory(mockedRoom.id, [mockedTextMessage]);
+				store.setDraftMessage(mockedRoom.id, 'draft');
+
+				vi.spyOn(xmppClient, 'getMessagePin').mockImplementation(() => {
+					store.setPinnedMessage(mockedRoom.id, mockedTextMessage);
+				});
+
+				setup(
+					<Chat
+						roomId={mockedRoom.id}
+						conversationView={ConversationView.CHAT}
+						setConversationView={vi.fn()}
+					/>
+				);
+
+				act(() => store.resetChatData());
+				expect(
+					within(screen.getByTestId(pinSectionDataTestId)).getByText(mockedTextMessage.text)
+				).toBeVisible();
+			});
+
 			it('should not ask for the pinned message of a removed room', () => {
 				const getMessagePin = vi.spyOn(xmppClient, 'getMessagePin');
 

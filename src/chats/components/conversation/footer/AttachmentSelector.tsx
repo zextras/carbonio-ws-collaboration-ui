@@ -20,6 +20,7 @@ import { useIntegratedFunction } from '@zextras/carbonio-shell-ui';
 import { useTranslation } from 'react-i18next';
 
 import useLoadFiles from '../../../../hooks/useLoadFiles';
+import useMessageNotSentSnackbar from '../../../../hooks/useMessageNotSentSnackbar';
 import { chatClient } from '../../../../network/chatClient/ChatClient';
 import { getFilesToUploadArray } from '../../../../store/selectors/ActiveConversationsSelectors';
 import {
@@ -68,6 +69,7 @@ const AttachmentSelector: React.FC<AttachmentSelectorProps> = ({ roomId }) => {
 	const [getLink, functionCheck] = useIntegratedFunction('get-link');
 
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
+	const notifyMessageNotSent = useMessageNotSentSnackbar();
 
 	const fileSelectorInputRef = useRef<HTMLInputElement>(null);
 
@@ -107,6 +109,9 @@ const AttachmentSelector: React.FC<AttachmentSelectorProps> = ({ roomId }) => {
 			if (functionCheck) {
 				getLink({ node: nodes[0], type: 'createLink', description: myDescription })
 					.then((result: { url: string }) => chatClient.sendChatMessage(roomId, result.url))
+					.then((sent: boolean) => {
+						if (!sent) notifyMessageNotSent();
+					})
 					.catch(() => {
 						createSnackbar({
 							key: new Date().toLocaleString(),
@@ -116,7 +121,16 @@ const AttachmentSelector: React.FC<AttachmentSelectorProps> = ({ roomId }) => {
 					});
 			}
 		},
-		[createSnackbar, errorSnackbar, functionCheck, getLink, roomId, roomName, roomType]
+		[
+			createSnackbar,
+			errorSnackbar,
+			functionCheck,
+			getLink,
+			notifyMessageNotSent,
+			roomId,
+			roomName,
+			roomType
+		]
 	);
 
 	const actionTarget = useMemo(

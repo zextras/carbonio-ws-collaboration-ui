@@ -6,12 +6,12 @@
 
 import type { StoreMessage, StoreTextMessage } from '@zextras/carbonio-ws-collaboration-ui-sdk';
 
-import { notifyConfigRow } from './configRowEffects';
+import { isLineInStore, isMessageInStore, notifyConfigRow } from './configRowEffects';
 import { isMyId } from './eventHandlersUtilities';
 import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
 import {
 	getEditAndDeleteFasteningSelector,
-	getMyLastMarkerOfRoom
+	isAfterMyLastMarker
 } from '../../store/selectors/ChatsRegistrySelectors';
 import useStore from '../../store/Store';
 import type {
@@ -32,10 +32,6 @@ import { wscSdk } from '../sdk/wscSdk';
 import displayMessageBrowserNotification from '../xmpp/utility/displayMessageBrowserNotification';
 import displayReactionBrowserNotification from '../xmpp/utility/displayReactionBrowserNotification';
 
-function isMessageInStore(roomId: string, messageId: string): boolean {
-	return !!useStore.getState().chatsRegistry[roomId]?.messages.some((row) => row.id === messageId);
-}
-
 /**
  * The v1 receiving effects for another sender's message: unread counter,
  * sound/badge custom event, browser notification. Shared by MESSAGE_RECEIVED
@@ -53,11 +49,10 @@ function notifyOthersMessage(
 	}
 	// A message a timeline page already brought, or one older than the own read
 	// marker, is part of the unread count the inbox/markers established
-	const ownMarker = getMyLastMarkerOfRoom(useStore.getState(), roomId);
 	if (
 		!alreadyInStore &&
 		!wscSdk.isCountedByInbox(message) &&
-		(!ownMarker || message.date > ownMarker.markerDate)
+		isAfterMyLastMarker(useStore.getState(), roomId, message.date)
 	) {
 		useStore.getState().incrementUnreadCount(roomId, 1);
 	}
@@ -123,7 +118,8 @@ function routeMessageForwarded(event: WsMessageForwardedEvent): void {
 function routeMessagePinned(event: WsMessagePinnedEvent): void {
 	const resolved = findPinnedMessageContent(event.roomId, event.messageId) as
 		StoreTextMessage | undefined;
-	notifyConfigRow(wscSdk.handleMessagePinned(event, resolved).row);
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
+	notifyConfigRow(wscSdk.handleMessagePinned(event, resolved).row, alreadyInStore);
 }
 
 /**
@@ -132,11 +128,12 @@ function routeMessagePinned(event: WsMessagePinnedEvent): void {
  * scroll-to-pin selection is cleared like the v1 handler did.
  */
 function routeMessageUnpinned(event: WsMessageUnpinnedEvent): void {
+	const alreadyInStore = isLineInStore(event.roomId, event.systemEventId);
 	const { row, bannerApplied } = wscSdk.handleMessageUnpinned(event);
 	if (bannerApplied) {
 		useStore.getState().setSelectedPinnedMessage(event.roomId, undefined);
 	}
-	notifyConfigRow(row);
+	notifyConfigRow(row, alreadyInStore);
 }
 
 /**

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { getMyLastMarkerOfRoom } from '../../store/selectors/ChatsRegistrySelectors';
+import { isAfterMyLastMarker } from '../../store/selectors/ChatsRegistrySelectors';
 import useStore from '../../store/Store';
 import { wscSdk } from '../sdk/wscSdk';
 
@@ -12,8 +12,7 @@ import { wscSdk } from '../sdk/wscSdk';
 const countsAsUnread = (row: { roomId: string; from: string; date: number }): boolean => {
 	const state = useStore.getState();
 	if (row.from === state.session.id) return false;
-	const ownMarker = getMyLastMarkerOfRoom(state, row.roomId);
-	return !ownMarker || row.date > ownMarker.markerDate;
+	return isAfterMyLastMarker(state, row.roomId, row.date);
 };
 
 export const BOOT_INBOX_TIMEOUT_MS = 5000;
@@ -37,11 +36,26 @@ const waitAtMost = (previous: Promise<void>, ms: number): Promise<void> =>
 		previous.then(done, done);
 	});
 
+let startedRefreshes = 0;
+let newestSettledRefresh = 0;
+
 export function refreshInboxSerialized(errorMessage: string): Promise<void> {
-	const run = (): Promise<void> =>
-		wscSdk.fetchInbox({ countsAsUnread }).catch((err) => {
+	const run = async (): Promise<void> => {
+		startedRefreshes += 1;
+		const order = startedRefreshes;
+		try {
+			await wscSdk.fetchInbox({ countsAsUnread });
+		} catch (err) {
 			console.error(errorMessage, err);
-		});
+		}
+		// A refresh started after the wait cap can end before this one, whose older answer has
+		// just overwritten the newer unread counts and markers: ask for them again
+		if (order < newestSettledRefresh) {
+			refreshInboxSerialized(errorMessage).catch(() => undefined);
+			return;
+		}
+		newestSettledRefresh = order;
+	};
 	const current = lastRefresh ? waitAtMost(lastRefresh, MAX_CHAIN_WAIT_MS).then(run) : run();
 	lastRefresh = current;
 	const release = (): void => {

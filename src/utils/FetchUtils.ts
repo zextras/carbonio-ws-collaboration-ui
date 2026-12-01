@@ -44,22 +44,27 @@ const buildHeaders = (): Headers => {
 	return headers;
 };
 
-const handleResponse = async (response: Response): Promise<any> => {
+/** The highest supported version not above the one a 422 answer asks for. */
+const negotiateVersion = (response: Response): Version | null => {
+	const serverApiVersion = response.headers.get(wscApiVersionHeader) as Version;
+	if (!serverApiVersion) return null;
+	const { supportedVersions } = useStore.getState().session;
+	return maxSatisfying(supportedVersions ?? [], `<=${serverApiVersion}`) as Version | null;
+};
+
+/**
+ * `sentVersion` is the version the request went out with, not the one in store when the answer
+ * arrives: another call in flight may have renegotiated it already, and this one must retry too.
+ */
+const handleResponse = async (response: Response, sentVersion: string | null): Promise<any> => {
 	if (!response.ok) {
-		if (response.status === 422) {
+		const negotiatedVersion = response.status === 422 ? negotiateVersion(response) : null;
+		if (negotiatedVersion && negotiatedVersion !== sentVersion) {
 			const { session, setApiVersion } = useStore.getState();
-			const serverApiVersion = response.headers.get(wscApiVersionHeader) as Version;
-			const clientApiVersion = session.apiVersion;
-			const negotiatedVersion = serverApiVersion
-				? (maxSatisfying(
-						session.supportedVersions ?? [],
-						`<=${serverApiVersion}`
-					) as Version | null)
-				: null;
-			if (negotiatedVersion && negotiatedVersion !== clientApiVersion) {
+			if (negotiatedVersion !== session.apiVersion) {
 				setApiVersion(negotiatedVersion);
-				return Promise.reject(new Error('version_mismatch'));
 			}
+			return Promise.reject(new Error('version_mismatch'));
 		}
 		throw Object.assign(new Error('status ko'), { status: response.status });
 	}
@@ -83,7 +88,7 @@ export function fetchAPI<T>(
 		headers,
 		body: JSON.stringify(data)
 	})
-		.then((resp: Response) => handleResponse(resp))
+		.then((resp: Response) => handleResponse(resp, headers.get(wscApiVersionHeader)))
 		.catch((err: Error): Promise<any> => {
 			if (err.message === 'version_mismatch' && retryCount < MAX_VERSION_MISMATCH_RETRIES) {
 				return fetchAPI(endpoint, method, data, retryCount + 1);
@@ -116,11 +121,13 @@ export const sendFileFetchAPI = (
 		body: formData,
 		signal
 	})
-		.then((resp: Response) => handleResponse(resp))
+		.then((resp: Response) => handleResponse(resp, headers.get(wscApiVersionHeader)))
 		.catch((err: Error) => Promise.reject(err));
 };
 
 export const UPLOAD_STALL_TIMEOUT_MS = 60_000;
+// Once the body is sent the server stores the file with no progress events: like the SDK upload backoff cap
+export const UPLOAD_ANSWER_TIMEOUT_MS = 10 * 60_000;
 
 const parseResponseHeaders = (raw: string): Headers => {
 	const headers = new Headers();
@@ -132,22 +139,7 @@ const parseResponseHeaders = (raw: string): Headers => {
 	return headers;
 };
 
-/**
- * v2 (WSC-pure) attachment upload: one `POST` multipart, answered by the
- * created `Message`. The file name keeps the unicode escaping, which the
- * backend decodes (an unescaped name fails with a 500). The description goes
- * as-is: the backend stores it as the message text without decoding, and v2
- * clients render the text verbatim (v1 decoded it on receipt). It goes as a
- * part with an explicit UTF-8 charset: a plain string part has no Content-Type,
- * and the backend reads it as US-ASCII, mangling accents and emoji.
- *
- * An attempt that shows no progress for `UPLOAD_STALL_TIMEOUT_MS` (while
- * sending the body or waiting for the answer) rejects with a `TimeoutError`,
- * which the SDK retries with the same tempId, so a slow but alive upload of
- * any size is never cut; an abort of `signal` rejects with an `AbortError`,
- * which gives the upload up.
- */
-export function sendAttachmentFetchAPI<T>(
+function sendAttachmentAttempt<T>(
 	endpoint: string,
 	file: File,
 	fields: AttachmentUploadFields,
@@ -184,7 +176,7 @@ export function sendAttachmentFetchAPI<T>(
 			listeners.abort();
 			action();
 		};
-		const armTimer = (): void => {
+		const armTimer = (timeout = UPLOAD_STALL_TIMEOUT_MS): void => {
 			clearTimeout(timer);
 			timer = setTimeout(
 				() =>
@@ -192,17 +184,18 @@ export function sendAttachmentFetchAPI<T>(
 						xhr.abort();
 						reject(new DOMException('Upload attempt stalled', 'TimeoutError'));
 					}),
-				UPLOAD_STALL_TIMEOUT_MS
+				timeout
 			);
 		};
 
 		xhr.open(RequestType.POST, BASE_PATH + endpoint);
 		xhr.responseType = 'text';
-		buildHeaders().forEach((value, name) => xhr.setRequestHeader(name, value));
+		const requestHeaders = buildHeaders();
+		requestHeaders.forEach((value, name) => xhr.setRequestHeader(name, value));
 		const options = { signal: listeners.signal };
-		xhr.upload.addEventListener('progress', armTimer, options);
-		xhr.upload.addEventListener('load', armTimer, options);
-		xhr.addEventListener('progress', armTimer, options);
+		xhr.upload.addEventListener('progress', () => armTimer(), options);
+		xhr.upload.addEventListener('load', () => armTimer(UPLOAD_ANSWER_TIMEOUT_MS), options);
+		xhr.addEventListener('progress', () => armTimer(), options);
 		xhr.addEventListener(
 			'error',
 			() => settle(() => reject(new TypeError('Failed to fetch'))),
@@ -221,7 +214,8 @@ export function sendAttachmentFetchAPI<T>(
 									status: xhr.status,
 									statusText: xhr.statusText,
 									headers: parseResponseHeaders(xhr.getAllResponseHeaders())
-								})
+								}),
+								requestHeaders.get(wscApiVersionHeader)
 							)
 						)
 						.then(resolve, reject);
@@ -239,6 +233,39 @@ export function sendAttachmentFetchAPI<T>(
 		);
 		armTimer();
 		xhr.send(formData);
+	});
+}
+
+/**
+ * v2 (WSC-pure) attachment upload: one `POST` multipart, answered by the
+ * created `Message`. The file name keeps the unicode escaping, which the
+ * backend decodes (an unescaped name fails with a 500). The description goes
+ * as-is: the backend stores it as the message text without decoding, and v2
+ * clients render the text verbatim (v1 decoded it on receipt). It goes as a
+ * part with an explicit UTF-8 charset: a plain string part has no Content-Type,
+ * and the backend reads it as US-ASCII, mangling accents and emoji.
+ *
+ * An attempt that shows no progress for `UPLOAD_STALL_TIMEOUT_MS` while
+ * sending the body, or gets no answer for `UPLOAD_ANSWER_TIMEOUT_MS` once the
+ * body is sent, rejects with a `TimeoutError`,
+ * which the SDK retries with the same tempId, so a slow but alive upload of
+ * any size is never cut; an abort of `signal` rejects with an `AbortError`,
+ * which gives the upload up. The 422 of a version renegotiation is retried at
+ * once with the new version, like `fetchAPI` does, instead of waiting for the
+ * SDK backoff.
+ */
+export function sendAttachmentFetchAPI<T>(
+	endpoint: string,
+	file: File,
+	fields: AttachmentUploadFields,
+	signal?: AbortSignal,
+	retryCount = 0
+): Promise<T> {
+	return sendAttachmentAttempt<T>(endpoint, file, fields, signal).catch((err: Error) => {
+		if (err.message === 'version_mismatch' && retryCount < MAX_VERSION_MISMATCH_RETRIES) {
+			return sendAttachmentFetchAPI<T>(endpoint, file, fields, signal, retryCount + 1);
+		}
+		throw err;
 	});
 }
 

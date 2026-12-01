@@ -36,7 +36,6 @@ export type ChatClient = Pick<
 	| 'connect'
 	| 'setOnline'
 	| 'features'
-	| 'sendChatMessageEdit'
 	| 'sendChatMessageDeletion'
 	| 'sendChatMessageReaction'
 	| 'requestHistory'
@@ -61,7 +60,13 @@ export type ChatClient = Pick<
 	sendChatMessageReply: (
 		...args: Parameters<typeof xmppClient.sendChatMessageReply>
 	) => Promise<boolean>;
+	sendChatMessageEdit: (
+		...args: Parameters<typeof xmppClient.sendChatMessageEdit>
+	) => Promise<boolean>;
 };
+
+/** After a failed history page the loader asks again only after this pause, not in a loop. */
+export const HISTORY_RETRY_DELAY_MS = 5000;
 
 /** {@link getIsWscPure} on the current session, for the call sites outside the store. */
 export function isWscPure(): boolean {
@@ -173,25 +178,26 @@ async function loadHistoryToMessageViaSdk(roomId: string, stanzaId: string): Pro
 	}
 	const lowerBound = room.userSettings?.clearedAt ?? room.createdAt;
 	const notBefore = lowerBound ? dateToTimestamp(lowerBound) : undefined;
-	let previousOldestId: string | undefined;
-	while (!isTargetLoaded()) {
-		if (useStore.getState().activeConversations[roomId]?.isHistoryFullyLoaded) {
+	// One page per call: each one starts from the oldest message the previous one loaded
+	const loadPage = async (previousPage?: { oldestId: string | undefined }): Promise<void> => {
+		if (isTargetLoaded() || useStore.getState().activeConversations[roomId]?.isHistoryFullyLoaded) {
 			return;
 		}
 		const oldest = getOldestConfirmedMessage(
 			useStore.getState().chatsRegistry[roomId]?.messages ?? []
 		);
-		if (oldest && oldest.id === previousOldestId) {
+		// Also stalled when no confirmed message was in store and the page added none
+		if (previousPage && oldest?.id === previousPage.oldestId) {
 			console.warn('chatClient.requestMessageResultHistoryToId: pagination stalled', roomId);
 			return;
 		}
-		previousOldestId = oldest?.id;
-		// eslint-disable-next-line no-await-in-loop
 		await wscSdk.fetchTimeline(roomId, {
 			...(oldest ? { before: oldest.date, beforeId: oldest.id } : {}),
 			...(notBefore ? { notBefore } : {})
 		});
-	}
+		await loadPage({ oldestId: oldest?.id });
+	};
+	await loadPage();
 }
 
 export const chatClient: ChatClient = {
@@ -258,18 +264,22 @@ export const chatClient: ChatClient = {
 			// message id, unchanged across corrections. No optimistic write, like
 			// v1: the bubble updates on whichever confirmation lands first (REST
 			// response or MessageEdited echo).
-			wscSdk
+			return wscSdk
 				.editMessage({
 					roomId,
 					messageId: messageStanzaId,
 					text: sanitizeXmppMessage(message)
 				})
-				.catch((err) => {
-					console.error('chatClient.sendChatMessageEdit: message edit failed', err);
-				});
-			return;
+				.then(
+					() => true,
+					(err) => {
+						console.error('chatClient.sendChatMessageEdit: message edit failed', err);
+						return false;
+					}
+				);
 		}
 		xmppClient.sendChatMessageEdit(roomId, message, messageStanzaId, parentStanzaId);
+		return Promise.resolve(true);
 	},
 	sendChatMessageDeletion: (roomId, messageStanzaId) => {
 		if (isWscPure()) {
@@ -340,6 +350,11 @@ export const chatClient: ChatClient = {
 				.then(() => useStore.getState().setHistoryLoadDisabled(roomId, false))
 				.catch((err) => {
 					console.error('chatClient.requestHistory: timeline hydration failed', err);
+					// Otherwise older history could never be loaded again in this room
+					setTimeout(
+						() => useStore.getState().setHistoryLoadDisabled(roomId, false),
+						HISTORY_RETRY_DELAY_MS
+					);
 				});
 			return;
 		}

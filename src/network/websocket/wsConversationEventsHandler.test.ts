@@ -38,6 +38,12 @@ import { RoomType } from '../../types/store/RoomTypes';
 import * as api from '../index';
 import { wscSdk } from '../sdk/wscSdk';
 
+// Server ids of the system events: the read marker only takes server ids
+const SYS_1_ID = '7e9eaf50-9262-5daf-86d5-48f24d8ae9c7';
+const SYS_2_ID = 'a32a94b4-a8ff-59cb-964f-30f9bf86a1ea';
+const SYS_ADD_ID = '41963473-a2c1-5cc4-8e64-02a24a921c5c';
+const SYS_LIVE_ID = '1f62208b-7f82-5994-99d4-1f6eebd05a5e';
+
 const SENT_DATE = '2023-01-01T00:00:00.000Z';
 const OLDER_AT = '2026-11-04T12:00:00.000000Z';
 const NEWER_AT = '2026-11-04T12:00:00.600000Z';
@@ -267,35 +273,44 @@ describe('wsConversationEventHandler tests', () => {
 		}
 
 		test("ROOM_MEMBER_ADDED by another user lands the line as the room's last message and counts it", () => {
-			wsConversationEventsHandler(memberAdded('room-add', newMember, otherUser, 'sys-add'));
+			wsConversationEventsHandler(memberAdded('room-add', newMember, otherUser, SYS_ADD_ID));
 
 			const registry = useStore.getState().chatsRegistry['room-add'];
 			expect(registry?.messages).toEqual([
 				expect.objectContaining({
-					id: 'sys-add',
+					id: SYS_ADD_ID,
 					type: MessageType.CONFIGURATION_MSG,
 					operation: OperationType.MEMBER_ADDED,
 					value: newMember,
 					from: otherUser
 				})
 			]);
-			expect(registry?.lastMessage?.id).toBe('sys-add');
+			expect(registry?.lastMessage?.id).toBe(SYS_ADD_ID);
 			expect(registry?.unread).toBe(1);
 		});
 
 		test('ROOM_MEMBER_ADDED by the session user lands the line without counting it', () => {
 			wsConversationEventsHandler(
-				memberAdded('room-add-own', newMember, sessionUser.id, 'sys-add-own')
+				memberAdded(
+					'room-add-own',
+					newMember,
+					sessionUser.id,
+					'75def872-c83b-5d5d-9687-c65cd6aea366'
+				)
 			);
 
 			const registry = useStore.getState().chatsRegistry['room-add-own'];
-			expect(registry?.lastMessage?.id).toBe('sys-add-own');
+			expect(registry?.lastMessage?.id).toBe('75def872-c83b-5d5d-9687-c65cd6aea366');
 			expect(registry?.unread ?? 0).toBe(0);
 		});
 
 		test('a bulk add lands and counts its single line once', () => {
-			wsConversationEventsHandler(memberAdded('room-bulk', 'first', otherUser, 'sys-bulk'));
-			wsConversationEventsHandler(memberAdded('room-bulk', 'second', otherUser, 'sys-bulk'));
+			wsConversationEventsHandler(
+				memberAdded('room-bulk', 'first', otherUser, '0bbcdf1b-aaef-5bc2-b590-0e1db5751e92')
+			);
+			wsConversationEventsHandler(
+				memberAdded('room-bulk', 'second', otherUser, '0bbcdf1b-aaef-5bc2-b590-0e1db5751e92')
+			);
 
 			const registry = useStore.getState().chatsRegistry['room-bulk'];
 			expect(registry?.messages).toEqual([expect.objectContaining({ value: 'first' })]);
@@ -303,11 +318,13 @@ describe('wsConversationEventHandler tests', () => {
 		});
 
 		test('ROOM_MEMBER_REMOVED by another user lands the line and counts it', () => {
-			wsConversationEventsHandler(memberRemoved('room-rem', 'gone', otherUser, 'sys-rem'));
+			wsConversationEventsHandler(
+				memberRemoved('room-rem', 'gone', otherUser, 'da7f0c8d-cde9-587b-ba23-764724eb78e3')
+			);
 
 			const registry = useStore.getState().chatsRegistry['room-rem'];
 			expect(registry?.lastMessage).toMatchObject({
-				id: 'sys-rem',
+				id: 'da7f0c8d-cde9-587b-ba23-764724eb78e3',
 				operation: OperationType.MEMBER_REMOVED,
 				value: 'gone',
 				from: otherUser
@@ -324,7 +341,9 @@ describe('wsConversationEventHandler tests', () => {
 		test('no line is landed on 1.6.x, where XMPP brings it', () => {
 			useStore.getState().setApiVersion('1.6.14');
 
-			wsConversationEventsHandler(memberAdded('room-v1', newMember, otherUser, 'sys-v1'));
+			wsConversationEventsHandler(
+				memberAdded('room-v1', newMember, otherUser, 'a89374c7-015c-58e1-a320-33d8273a974b')
+			);
 
 			expect(useStore.getState().chatsRegistry['room-v1']).toBeUndefined();
 		});
@@ -335,13 +354,13 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: room.id,
 				name: newName,
 				updatedBy: otherUser,
-				systemEventId: 'sys-name',
+				systemEventId: '02f6d295-8472-59f9-829a-eb7cce389f89',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomNameChangedEvent);
 
 			const registry = useStore.getState().chatsRegistry[room.id];
 			expect(registry?.lastMessage).toMatchObject({
-				id: 'sys-name',
+				id: '02f6d295-8472-59f9-829a-eb7cce389f89',
 				type: MessageType.CONFIGURATION_MSG,
 				operation: OperationType.ROOM_NAME_CHANGED,
 				value: newName,
@@ -358,13 +377,13 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: room.id,
 				description: newDescription,
 				updatedBy: otherUser,
-				systemEventId: 'sys-description',
+				systemEventId: 'e6426b75-c333-5b47-85bc-9c9a47bc47a9',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomDescriptionChangedEvent);
 
 			const registry = useStore.getState().chatsRegistry[room.id];
 			expect(registry?.lastMessage).toMatchObject({
-				id: 'sys-description',
+				id: 'e6426b75-c333-5b47-85bc-9c9a47bc47a9',
 				operation: OperationType.ROOM_DESCRIPTION_CHANGED,
 				value: newDescription,
 				from: otherUser
@@ -380,13 +399,13 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: room.id,
 				description: '',
 				updatedBy: otherUser,
-				systemEventId: 'sys-description-cleared',
+				systemEventId: '2cdd07f3-398d-5a6b-a8c9-2c1aa82cbe7f',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomDescriptionChangedEvent);
 
 			const registry = useStore.getState().chatsRegistry[room.id];
 			expect(registry?.lastMessage).toMatchObject({
-				id: 'sys-description-cleared',
+				id: '2cdd07f3-398d-5a6b-a8c9-2c1aa82cbe7f',
 				operation: OperationType.ROOM_DESCRIPTION_CHANGED
 			});
 			expect(useStore.getState().rooms[room.id]?.description).toBe('');
@@ -398,12 +417,12 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: 'room-own-name',
 				name: newName,
 				updatedBy: sessionUser.id,
-				systemEventId: 'sys-own-name',
+				systemEventId: '6e6aeb5e-4d38-503c-8749-f8ef8b815fdb',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomNameChangedEvent);
 
 			const registry = useStore.getState().chatsRegistry['room-own-name'];
-			expect(registry?.lastMessage?.id).toBe('sys-own-name');
+			expect(registry?.lastMessage?.id).toBe('6e6aeb5e-4d38-503c-8749-f8ef8b815fdb');
 			expect(registry?.unread ?? 0).toBe(0);
 		});
 
@@ -432,13 +451,13 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: 'room-picture',
 				updatedAt: SENT_DATE,
 				updatedBy: otherUser,
-				systemEventId: 'sys-picture',
+				systemEventId: '740ee2f3-581a-5af0-9e0e-c132c8347ca6',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomPictureChangedEvent);
 
 			const registry = useStore.getState().chatsRegistry['room-picture'];
 			expect(registry?.lastMessage).toMatchObject({
-				id: 'sys-picture',
+				id: '740ee2f3-581a-5af0-9e0e-c132c8347ca6',
 				operation: OperationType.ROOM_PICTURE_UPDATED,
 				from: otherUser
 			});
@@ -450,13 +469,13 @@ describe('wsConversationEventHandler tests', () => {
 				type: WsEventType.ROOM_PICTURE_DELETED,
 				roomId: 'room-no-picture',
 				deletedBy: otherUser,
-				systemEventId: 'sys-no-picture',
+				systemEventId: 'd18f931d-55b8-5d07-b8f9-fd275524f5c2',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomPictureDeletedEvent);
 
 			const registry = useStore.getState().chatsRegistry['room-no-picture'];
 			expect(registry?.lastMessage).toMatchObject({
-				id: 'sys-no-picture',
+				id: 'd18f931d-55b8-5d07-b8f9-fd275524f5c2',
 				operation: OperationType.ROOM_PICTURE_DELETED,
 				from: otherUser
 			});
@@ -479,14 +498,14 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: temporaryRoom.id,
 				clearedAt: SENT_DATE,
 				clearedBy: otherUser,
-				systemEventId: 'sys-clear',
+				systemEventId: 'e8bd42ee-9498-56bb-bf24-2ea0aa8084ea',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomHistoryClearedEvent);
 
 			const registry = useStore.getState().chatsRegistry[temporaryRoom.id];
 			expect(registry?.messages.find((message) => message.id === 'old-message')).toBeUndefined();
 			expect(registry?.lastMessage).toMatchObject({
-				id: 'sys-clear',
+				id: 'e8bd42ee-9498-56bb-bf24-2ea0aa8084ea',
 				operation: OperationType.CLEARED_HISTORY,
 				from: otherUser
 			});
@@ -509,7 +528,7 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: temporaryRoom.id,
 				clearedAt: NEWER_AT,
 				clearedBy: otherUser,
-				systemEventId: 'sys-clear-pin',
+				systemEventId: '2d7ed58a-ff13-5a6b-b3e8-0845dba74c1a',
 				systemEventCreatedAt: NEWER_AT
 			} as RoomHistoryClearedEvent);
 
@@ -542,13 +561,13 @@ describe('wsConversationEventHandler tests', () => {
 		}
 
 		test('an older ROOM_NAME_CHANGED delivered late lands its line but keeps the newer name', () => {
-			wsConversationEventsHandler(nameChanged('Second', 'sys-2', NEWER_AT));
-			wsConversationEventsHandler(nameChanged('First', 'sys-1', OLDER_AT));
+			wsConversationEventsHandler(nameChanged('Second', SYS_2_ID, NEWER_AT));
+			wsConversationEventsHandler(nameChanged('First', SYS_1_ID, OLDER_AT));
 
 			expect(useStore.getState().rooms[room.id]?.name).toBe('Second');
 			expect(
 				useStore.getState().chatsRegistry[room.id]?.messages.map((message) => message.id)
-			).toEqual(expect.arrayContaining(['sys-1', 'sys-2']));
+			).toEqual(expect.arrayContaining([SYS_1_ID, SYS_2_ID]));
 		});
 
 		test('an older ROOM_DESCRIPTION_CHANGED delivered late keeps the newer description', () => {
@@ -562,14 +581,14 @@ describe('wsConversationEventHandler tests', () => {
 					systemEventCreatedAt: at
 				}) as RoomDescriptionChangedEvent;
 
-			wsConversationEventsHandler(event('Second', 'sys-2', NEWER_AT));
-			wsConversationEventsHandler(event('First', 'sys-1', OLDER_AT));
+			wsConversationEventsHandler(event('Second', SYS_2_ID, NEWER_AT));
+			wsConversationEventsHandler(event('First', SYS_1_ID, OLDER_AT));
 
 			expect(useStore.getState().rooms[room.id]?.description).toBe('Second');
 		});
 
 		test('a room snapshot older than an applied rename keeps the newer name', () => {
-			wsConversationEventsHandler(nameChanged('Live', 'sys-live', NEWER_AT));
+			wsConversationEventsHandler(nameChanged('Live', SYS_LIVE_ID, NEWER_AT));
 
 			api.addRoomSnapshots([createMockRoom({ ...room, name: 'Snapshot', updatedAt: OLDER_AT })]);
 
@@ -583,7 +602,7 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: fresh.id,
 				name: 'Live',
 				updatedBy: otherUser,
-				systemEventId: 'sys-fresh',
+				systemEventId: '244067b1-dd9c-5ad6-ab25-1d35cc769c9d',
 				systemEventCreatedAt: NEWER_AT
 			} as RoomNameChangedEvent);
 
@@ -593,7 +612,7 @@ describe('wsConversationEventHandler tests', () => {
 		});
 
 		test('a room snapshot newer than the applied rename replaces the name', () => {
-			wsConversationEventsHandler(nameChanged('Live', 'sys-live', OLDER_AT));
+			wsConversationEventsHandler(nameChanged('Live', SYS_LIVE_ID, OLDER_AT));
 
 			api.addRoomSnapshots([createMockRoom({ ...room, name: 'Snapshot', updatedAt: NEWER_AT })]);
 
@@ -603,7 +622,9 @@ describe('wsConversationEventHandler tests', () => {
 		test('a rename older than the room snapshot is not applied', () => {
 			api.addRoomSnapshots([createMockRoom({ ...room, name: 'Snapshot', updatedAt: NEWER_AT })]);
 
-			wsConversationEventsHandler(nameChanged('Late', 'sys-late', OLDER_AT));
+			wsConversationEventsHandler(
+				nameChanged('Late', '9d4e6eff-ddfd-5524-8f0f-b29262606be2', OLDER_AT)
+			);
 
 			expect(useStore.getState().rooms[room.id]?.name).toBe('Snapshot');
 		});
@@ -640,7 +661,7 @@ describe('wsConversationEventHandler tests', () => {
 		});
 
 		test('the inbox refresh keeps a rename newer than its snapshot', async () => {
-			wsConversationEventsHandler(nameChanged('Live', 'sys-live', NEWER_AT));
+			wsConversationEventsHandler(nameChanged('Live', SYS_LIVE_ID, NEWER_AT));
 			(global.fetch as Mock).mockResolvedValueOnce(inboxWith('Older', OLDER_AT));
 
 			await wscSdk.fetchInbox();
@@ -652,12 +673,12 @@ describe('wsConversationEventHandler tests', () => {
 			useStore.getState().updateReadStatus(room.id, [
 				createMockMarker({
 					from: sessionUser.id,
-					messageId: 'sys-2',
+					messageId: SYS_2_ID,
 					markerDate: Date.parse('2026-11-04T12:00:01.000Z')
 				})
 			]);
 
-			wsConversationEventsHandler(nameChanged('First', 'sys-1', OLDER_AT));
+			wsConversationEventsHandler(nameChanged('First', SYS_1_ID, OLDER_AT));
 
 			expect(useStore.getState().chatsRegistry[room.id]?.unread ?? 0).toBe(0);
 		});
@@ -666,12 +687,12 @@ describe('wsConversationEventHandler tests', () => {
 			useStore.getState().updateReadStatus(room.id, [
 				createMockMarker({
 					from: sessionUser.id,
-					messageId: 'sys-0',
+					messageId: '9c084380-eeac-567e-b6ad-365baa4e111a',
 					markerDate: Date.parse('2026-11-04T11:00:00.000Z')
 				})
 			]);
 
-			wsConversationEventsHandler(nameChanged('First', 'sys-1', OLDER_AT));
+			wsConversationEventsHandler(nameChanged('First', SYS_1_ID, OLDER_AT));
 
 			expect(useStore.getState().chatsRegistry[room.id]?.unread).toBe(1);
 		});
@@ -684,7 +705,7 @@ describe('wsConversationEventHandler tests', () => {
 				roomId: 'room-v1-name',
 				name: newName,
 				updatedBy: otherUser,
-				systemEventId: 'sys-v1-name',
+				systemEventId: 'a5f65864-08d5-5472-b4da-1ee1848a345b',
 				systemEventCreatedAt: SENT_DATE
 			} as RoomNameChangedEvent);
 

@@ -526,7 +526,10 @@ describe('Rooms API', () => {
 			// Never settles: the placeholder is still there to inspect
 			mockSendAttachmentFetchAPI.mockReturnValueOnce(new Promise((): void => {}));
 
-			addRoomAttachment(roomId, photo(), { description: 'a caption', area: '2x2' });
+			// The reset of the cleanup rejects it
+			addRoomAttachment(roomId, photo(), { description: 'a caption', area: '2x2' }).catch(
+				() => undefined
+			);
 
 			const fields = mockSendAttachmentFetchAPI.mock.calls[0][2] as { tempId: string };
 			const messages = useStore.getState().chatsRegistry[roomId]?.messages ?? [];
@@ -632,7 +635,8 @@ describe('Rooms API', () => {
 			const firstAttemptSettled = vi.fn();
 			const settled = vi.fn();
 
-			addRoomAttachment(roomId, photo(), {}, undefined, firstAttemptSettled).then(settled);
+			// The reset of the cleanup rejects it
+			addRoomAttachment(roomId, photo(), {}, undefined, firstAttemptSettled).then(settled, settled);
 			await vi.advanceTimersByTimeAsync(0);
 			expect(firstAttemptSettled).toHaveBeenCalledWith('pending');
 

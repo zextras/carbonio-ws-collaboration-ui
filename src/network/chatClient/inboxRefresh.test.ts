@@ -60,4 +60,29 @@ describe('refreshInboxSerialized', () => {
 		expect(spy).toHaveBeenCalledTimes(2);
 		vi.useRealTimers();
 	});
+
+	test('a superseded refresh that lands after the newer one is followed by another refresh', async () => {
+		vi.useFakeTimers();
+		let resolveSlow: (() => void) | undefined;
+		const spy = vi
+			.spyOn(wscSdk, 'fetchInbox')
+			.mockImplementationOnce(
+				() =>
+					new Promise<void>((resolve) => {
+						resolveSlow = resolve;
+					})
+			)
+			.mockResolvedValue(undefined);
+
+		refreshInboxSerialized('err');
+		const newer = refreshInboxSerialized('err');
+		await vi.advanceTimersByTimeAsync(MAX_CHAIN_WAIT_MS);
+		await newer;
+		expect(spy).toHaveBeenCalledTimes(2);
+
+		// The old answer overwrites the newer counts: they are asked again
+		resolveSlow?.();
+		await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
+		vi.useRealTimers();
+	});
 });
