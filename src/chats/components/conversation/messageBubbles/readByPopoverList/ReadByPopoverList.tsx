@@ -5,7 +5,7 @@
  */
 import React, { ReactElement, useMemo } from 'react';
 
-import { find, forEach, some } from 'lodash';
+import { find, forEach } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -44,7 +44,7 @@ const ReadByPopoverList = ({ roomId, stanzaId, anchorRef }: ReadByProps): ReactE
 		forEach(markers, (marker, userId: string) => {
 			const markedMessage = find(messages, (message) => message.id === marker.messageId);
 			const dateToCompare = markedMessage?.date ?? marker.markerDate;
-			const isCurrentMember = some(members, (member) => member.userId === userId);
+			const isCurrentMember = members.some((member) => member.userId === userId);
 			if (isCurrentMember && marker.from !== sessionId && isBefore(messageDate, dateToCompare)) {
 				readBy.push(userId);
 			}
