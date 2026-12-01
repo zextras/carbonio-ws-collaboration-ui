@@ -1263,3 +1263,42 @@ describe('Reconnection on a WSC 2.0.0 backend', () => {
 		});
 	});
 });
+
+describe('First message of a new 1:1 on a WSC 2.0.0 backend', () => {
+	afterEach(() => {
+		// The zustand store survives across tests: leave the version un-negotiated
+		useStore.setState({ session: { ...useStore.getState().session, apiVersion: undefined } });
+	});
+
+	test('A message that cannot be sent once the room exists goes back to the new room', async () => {
+		const newRoom = createMockRoom({
+			id: 'room-new',
+			type: RoomType.ONE_TO_ONE,
+			members: [createMockMember({ userId: 'idPaolo' }), createMockMember({ userId: 'idRoberto' })]
+		});
+		vi.spyOn(api, 'replacePlaceholderRoom').mockImplementation(() => {
+			useStore.getState().addRooms([newRoom]);
+			useStore.getState().removePlaceholderRoom('idRoberto');
+			return Promise.resolve(newRoom);
+		});
+		// The room is created, the send in it is refused
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const store = useStore.getState();
+		store.setApiVersion('2.0.0');
+		store.setPlaceholderRoom('idRoberto');
+		const { user } = setup(<ConversationFooter roomId="placeholder-idRoberto" />);
+
+		await user.type(screen.getByRole('textbox'), 'first message');
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(useStore.getState().activeConversations[newRoom.id]?.draftMessage?.text).toBe(
+			'first message'
+		);
+		expect(
+			useStore.getState().activeConversations['placeholder-idRoberto']?.draftMessage
+		).toBeUndefined();
+		expect(errorSpy).toHaveBeenCalled();
+	});
+});

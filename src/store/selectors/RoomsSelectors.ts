@@ -146,6 +146,16 @@ export const getMeetingIdFromRoom = (state: RootStore, roomId: string): string |
 export const getIsPlaceholderRoom = (state: RootStore, roomId: string): boolean =>
 	state.rooms[roomId]?.placeholder ?? false;
 
+/** The created 1:1 with a user, not its placeholder. */
+export const getOneToOneRoomIdWith = (state: RootStore, userId: string): string | undefined =>
+	find(
+		state.rooms,
+		(room) =>
+			room.type === RoomType.ONE_TO_ONE &&
+			!room.placeholder &&
+			!!find(room.members, (member) => member.userId === userId)
+	)?.id;
+
 const userIds: string[] = [];
 
 export const getSingleConversationsUserId = (state: RootStore): string[] => {

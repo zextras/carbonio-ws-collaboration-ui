@@ -42,6 +42,7 @@ import {
 	getReferenceMessage
 } from '../../../../store/selectors/ActiveConversationsSelectors';
 import { getLastMessageSelector } from '../../../../store/selectors/ChatsRegistrySelectors';
+import { getOneToOneRoomIdWith } from '../../../../store/selectors/RoomsSelectors';
 import { getAttribute, getUserId } from '../../../../store/selectors/SessionSelectors';
 import { getIsUserGuest } from '../../../../store/selectors/UsersSelectors';
 import useStore from '../../../../store/Store';
@@ -134,14 +135,22 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 	// Once the user has moved to another room, what was written there is its draft. The text just
 	// sent does not count: a send that fails at once is answered before React clears the composer
 	const composerHasOtherText = useCallback(
-		(sentMessage: string): boolean => {
+		(sentMessage: string, draftRoomId = roomId): boolean => {
 			const written = messageInputRef.current
 				? messageInputRef.current.value.trim()
-				: (getDraftMessage(useStore.getState(), roomId) ?? '');
+				: (getDraftMessage(useStore.getState(), draftRoomId) ?? '');
 			return written !== '' && written !== sentMessage.trim();
 		},
 		[roomId]
 	);
+
+	// The first message of a new 1:1 leaves from its placeholder, removed once the room is created
+	const getDraftRoomId = useCallback((): string => {
+		const state = useStore.getState();
+		const placeholderUserId = roomId.split('placeholder-')[1];
+		if (!placeholderUserId || state.rooms[roomId]) return roomId;
+		return getOneToOneRoomIdWith(state, placeholderUserId) ?? roomId;
+	}, [roomId]);
 
 	// Like a failed upload, an unsent message goes back to the composer, with the quote of a
 	// reply, unless something else has been written in the meantime
@@ -150,10 +159,11 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 			const restore = (sent: boolean): void => {
 				if (sent) return;
 				const state = useStore.getState();
-				if (!composerHasOtherText(message)) {
-					setDraftMessage(roomId, message);
-					if (reference && !getReferenceMessage(state, roomId)) {
-						setReferenceMessage(roomId, reference);
+				const draftRoomId = getDraftRoomId();
+				if (!composerHasOtherText(message, draftRoomId)) {
+					setDraftMessage(draftRoomId, message);
+					if (reference && !getReferenceMessage(state, draftRoomId)) {
+						setReferenceMessage(draftRoomId, reference);
 					}
 				}
 				notifyMessageNotSent();
@@ -161,7 +171,13 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 			// A send that rejects is unsent too
 			sending.then(restore, () => restore(false));
 		},
-		[composerHasOtherText, notifyMessageNotSent, roomId, setDraftMessage, setReferenceMessage]
+		[
+			composerHasOtherText,
+			getDraftRoomId,
+			notifyMessageNotSent,
+			setDraftMessage,
+			setReferenceMessage
+		]
 	);
 
 	const loadFiles = useLoadFiles(roomId);
