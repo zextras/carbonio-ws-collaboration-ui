@@ -1,3 +1,9 @@
+## [0.20.11](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.10...v0.20.11) (2026-12-01)
+
+### Bug Fixes
+
+* **deps:** update dependency @zextras/carbonio-ui-preview to v5.0.39 ([#896](https://github.com/zextras/carbonio-ws-collaboration-ui/issues/896)) ([9d4e446](https://github.com/zextras/carbonio-ws-collaboration-ui/commit/9d4e44605253e2831bebb044bffca95e3b02dd41))
+
 ## [0.20.10](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.9...v0.20.10) (2026-12-01)
 
 ### Other changes
