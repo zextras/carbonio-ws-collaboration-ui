@@ -172,28 +172,26 @@ async function loadHistoryToMessageViaSdk(roomId: string, stanzaId: string): Pro
 	}
 	const lowerBound = room.userSettings?.clearedAt ?? room.createdAt;
 	const notBefore = lowerBound ? dateToTimestamp(lowerBound) : undefined;
-	let previousOldestId: string | undefined;
-	let firstPage = true;
-	while (!isTargetLoaded()) {
-		if (useStore.getState().activeConversations[roomId]?.isHistoryFullyLoaded) {
+	// One page per call: each one starts from the oldest message the previous one loaded
+	const loadPage = async (previousPage?: { oldestId: string | undefined }): Promise<void> => {
+		if (isTargetLoaded() || useStore.getState().activeConversations[roomId]?.isHistoryFullyLoaded) {
 			return;
 		}
 		const oldest = getOldestConfirmedMessage(
 			useStore.getState().chatsRegistry[roomId]?.messages ?? []
 		);
 		// Also stalled when no confirmed message was in store and the page added none
-		if (!firstPage && oldest?.id === previousOldestId) {
+		if (previousPage && oldest?.id === previousPage.oldestId) {
 			console.warn('chatClient.requestMessageResultHistoryToId: pagination stalled', roomId);
 			return;
 		}
-		firstPage = false;
-		previousOldestId = oldest?.id;
-		// eslint-disable-next-line no-await-in-loop
 		await wscSdk.fetchTimeline(roomId, {
 			...(oldest ? { before: oldest.date, beforeId: oldest.id } : {}),
 			...(notBefore ? { notBefore } : {})
 		});
-	}
+		await loadPage({ oldestId: oldest?.id });
+	};
+	await loadPage();
 }
 
 export const chatClient: ChatClient = {

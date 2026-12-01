@@ -452,11 +452,14 @@ describe('FetchUtils', () => {
 			const result = start();
 			const xhr = lastXhr();
 
-			for (let elapsed = 0; elapsed < 10 * 60_000; elapsed += 50_000) {
-				// eslint-disable-next-line no-await-in-loop
+			// Some progress every 50 s, for 10 minutes
+			const keepSending = async (steps: number): Promise<void> => {
+				if (steps === 0) return;
 				await vi.advanceTimersByTimeAsync(50_000);
 				xhr.emitUploadProgress();
-			}
+				await keepSending(steps - 1);
+			};
+			await keepSending((10 * 60_000) / 50_000);
 			xhr.emitUploadLoad();
 			xhr.respond(201, { id: 'm1' });
 
