@@ -134,7 +134,7 @@ function sendTextViaSdk(
 	// Read messages before sending a new one (v1 parity)
 	const lastMessageId = getLastUnreadMessage(roomId);
 	if (lastMessageId) {
-		readMessageViaSdk(roomId, lastMessageId);
+		readMessageViaSdk(roomId, lastMessageId).catch(() => null);
 	}
 	const tempId = uuidGenerator();
 	useStore
