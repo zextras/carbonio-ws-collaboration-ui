@@ -23,6 +23,7 @@ import { getURLRoomPicture } from '../../network';
 import { MemberBe } from '../../types/network/models/roomBeTypes';
 import { Member, Room, RoomType } from '../../types/store/RoomTypes';
 import { RootStore } from '../../types/store/StoreTypes';
+import { dateToTimestamp } from '../../utils/dateUtils';
 import useStore from '../Store';
 
 export const useRoomIdsList = (): string[] => {
@@ -145,6 +146,12 @@ export const getMeetingIdFromRoom = (state: RootStore, roomId: string): string |
 
 export const getIsPlaceholderRoom = (state: RootStore, roomId: string): boolean =>
 	state.rooms[roomId]?.placeholder ?? false;
+
+/** A message older than the user's cleared history: on 2.0.0 its attachment answers 404. */
+export const getIsBeforeClearedAt = (state: RootStore, roomId: string, date: number): boolean => {
+	const clearedAt = state.rooms[roomId]?.userSettings?.clearedAt;
+	return !!clearedAt && date <= dateToTimestamp(clearedAt);
+};
 
 /** The created 1:1 with a user, not its placeholder. */
 export const getOneToOneRoomIdWith = (state: RootStore, userId: string): string | undefined =>
