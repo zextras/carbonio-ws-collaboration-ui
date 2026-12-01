@@ -9,7 +9,7 @@ import { validate as isServerId } from 'uuid';
 
 import { isMyId } from './eventHandlersUtilities';
 import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
-import { getMyLastMarkerOfRoom } from '../../store/selectors/ChatsRegistrySelectors';
+import { isAfterMyLastMarker } from '../../store/selectors/ChatsRegistrySelectors';
 import useStore from '../../store/Store';
 import type { Message } from '../../types/store/ChatsRegistryTypes';
 import { wscSdk } from '../sdk/wscSdk';
@@ -48,8 +48,10 @@ export function notifyConfigRow(row: StoreConfigurationMessage, alreadyInStore =
 	if (isMyId(row.from) || !isServerId(row.id)) {
 		return;
 	}
-	const ownMarker = getMyLastMarkerOfRoom(useStore.getState(), row.roomId);
-	if (!wscSdk.isCountedByInbox(row) && (!ownMarker || row.date > ownMarker.markerDate)) {
+	if (
+		!wscSdk.isCountedByInbox(row) &&
+		isAfterMyLastMarker(useStore.getState(), row.roomId, row.date)
+	) {
 		useStore.getState().incrementUnreadCount(row.roomId, 1);
 	}
 }

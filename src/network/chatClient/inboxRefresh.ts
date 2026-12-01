@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { getMyLastMarkerOfRoom } from '../../store/selectors/ChatsRegistrySelectors';
+import { isAfterMyLastMarker } from '../../store/selectors/ChatsRegistrySelectors';
 import useStore from '../../store/Store';
 import { wscSdk } from '../sdk/wscSdk';
 
@@ -12,8 +12,7 @@ import { wscSdk } from '../sdk/wscSdk';
 const countsAsUnread = (row: { roomId: string; from: string; date: number }): boolean => {
 	const state = useStore.getState();
 	if (row.from === state.session.id) return false;
-	const ownMarker = getMyLastMarkerOfRoom(state, row.roomId);
-	return !ownMarker || row.date > ownMarker.markerDate;
+	return isAfterMyLastMarker(state, row.roomId, row.date);
 };
 
 export const BOOT_INBOX_TIMEOUT_MS = 5000;

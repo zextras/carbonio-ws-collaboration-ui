@@ -11,7 +11,7 @@ import { isMyId } from './eventHandlersUtilities';
 import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
 import {
 	getEditAndDeleteFasteningSelector,
-	getMyLastMarkerOfRoom
+	isAfterMyLastMarker
 } from '../../store/selectors/ChatsRegistrySelectors';
 import useStore from '../../store/Store';
 import type {
@@ -49,11 +49,10 @@ function notifyOthersMessage(
 	}
 	// A message a timeline page already brought, or one older than the own read
 	// marker, is part of the unread count the inbox/markers established
-	const ownMarker = getMyLastMarkerOfRoom(useStore.getState(), roomId);
 	if (
 		!alreadyInStore &&
 		!wscSdk.isCountedByInbox(message) &&
-		(!ownMarker || message.date > ownMarker.markerDate)
+		isAfterMyLastMarker(useStore.getState(), roomId, message.date)
 	) {
 		useStore.getState().incrementUnreadCount(roomId, 1);
 	}

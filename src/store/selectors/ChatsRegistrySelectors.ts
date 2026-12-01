@@ -156,6 +156,12 @@ export const getMyLastMarkerOfRoom = (store: RootStore, roomId: string): Marker 
 	return null;
 };
 
+/** A row dated after the own read marker, or in a room the user never read, is still unread. */
+export const isAfterMyLastMarker = (store: RootStore, roomId: string, date: number): boolean => {
+	const ownMarker = getMyLastMarkerOfRoom(store, roomId);
+	return !ownMarker || date > ownMarker.markerDate;
+};
+
 export const getRoomHasMarkers = (store: RootStore, roomId: string): boolean =>
 	!!store.chatsRegistry[roomId]?.markers;
 
