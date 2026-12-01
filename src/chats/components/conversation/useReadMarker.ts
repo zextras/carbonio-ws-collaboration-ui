@@ -40,12 +40,14 @@ const useReadMarker = (roomId: string, scrollerRef: RefObject<HTMLElement>): (()
 		}
 		const previouslyRequested = requestedDates.current[roomId];
 		requestedDates.current[roomId] = target.date;
-		Promise.resolve<boolean | void>(chatClient.readMessage(roomId, target.id)).then((done) => {
-			if (done === false && requestedDates.current[roomId] === target.date) {
-				if (previouslyRequested === undefined) delete requestedDates.current[roomId];
-				else requestedDates.current[roomId] = previouslyRequested;
-			}
-		});
+		Promise.resolve<boolean | void>(chatClient.readMessage(roomId, target.id))
+			.then((done) => {
+				if (done === false && requestedDates.current[roomId] === target.date) {
+					if (previouslyRequested === undefined) delete requestedDates.current[roomId];
+					else requestedDates.current[roomId] = previouslyRequested;
+				}
+			})
+			.catch(() => null);
 	}, [roomId, scrollerRef]);
 
 	useEffect(() => {
