@@ -22,17 +22,14 @@ const myMsg = createMockTextMessage({ id: 'm1', roomId: room.id, from: me, date:
 const scrollerRef = { current: null };
 
 let readSpy: ReturnType<typeof vi.spyOn>;
-let hasFocus: ReturnType<typeof vi.spyOn>;
-let visibility: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
 	readSpy = vi.spyOn(chatClient, 'readMessage').mockResolvedValue(true);
-	hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-	visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 	const store = useStore.getState();
 	store.setLoginInfo({ id: me, name: 'Me' });
 	store.setApiVersion('2.0.0');
 	store.addRooms([room]);
+	store.setInputHasFocus(room.id, true);
 });
 
 describe('useReadMarker on a WSC-pure backend', () => {
@@ -57,27 +54,13 @@ describe('useReadMarker on a WSC-pure backend', () => {
 		expect(readSpy).toHaveBeenCalledWith(room.id, myMsg.id);
 	});
 
-	test('does not send when the document has no focus', () => {
-		hasFocus.mockReturnValue(false);
-		act(() => useStore.getState().updateHistory(room.id, [otherMsg, myMsg]));
-		renderHook(() => useReadMarker(room.id, scrollerRef));
-		expect(readSpy).not.toHaveBeenCalled();
-	});
-
-	test('does not send when the page is hidden', () => {
-		visibility.mockReturnValue('hidden');
-		act(() => useStore.getState().updateHistory(room.id, [otherMsg, myMsg]));
-		renderHook(() => useReadMarker(room.id, scrollerRef));
-		expect(readSpy).not.toHaveBeenCalled();
-	});
-
-	test('does not depend on the composer focus', () => {
+	test('does not send while the composer has no focus', () => {
 		act(() => {
 			useStore.getState().updateHistory(room.id, [otherMsg, myMsg]);
 			useStore.getState().setInputHasFocus(room.id, false);
 		});
 		renderHook(() => useReadMarker(room.id, scrollerRef));
-		expect(readSpy).toHaveBeenCalledTimes(1);
+		expect(readSpy).not.toHaveBeenCalled();
 	});
 
 	test('does not send when my marker is already at the target', () => {
@@ -121,27 +104,16 @@ describe('useReadMarker on a WSC-pure backend', () => {
 		expect(readSpy).toHaveBeenCalledTimes(2);
 	});
 
-	test('retries when the page becomes visible again', () => {
-		hasFocus.mockReturnValue(false);
-		act(() => useStore.getState().updateHistory(room.id, [otherMsg, myMsg]));
+	test('sends when the composer gets the focus', () => {
+		act(() => {
+			useStore.getState().updateHistory(room.id, [otherMsg, myMsg]);
+			useStore.getState().setInputHasFocus(room.id, false);
+		});
 		renderHook(() => useReadMarker(room.id, scrollerRef));
 		expect(readSpy).not.toHaveBeenCalled();
-		hasFocus.mockReturnValue(true);
-		act(() => {
-			document.dispatchEvent(new Event('visibilitychange'));
-		});
+		act(() => useStore.getState().setInputHasFocus(room.id, true));
 		expect(readSpy).toHaveBeenCalledTimes(1);
-	});
-
-	test('retries when the window regains focus', () => {
-		hasFocus.mockReturnValue(false);
-		act(() => useStore.getState().updateHistory(room.id, [otherMsg, myMsg]));
-		renderHook(() => useReadMarker(room.id, scrollerRef));
-		hasFocus.mockReturnValue(true);
-		act(() => {
-			window.dispatchEvent(new Event('focus'));
-		});
-		expect(readSpy).toHaveBeenCalledTimes(1);
+		expect(readSpy).toHaveBeenCalledWith(room.id, myMsg.id);
 	});
 
 	test('uses the saved scroll position when the list is not at the bottom', () => {

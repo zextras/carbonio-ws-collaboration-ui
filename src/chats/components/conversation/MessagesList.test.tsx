@@ -561,15 +561,24 @@ describe('Read marker', () => {
 		expect(readSpy).not.toHaveBeenCalled();
 	});
 
-	test('v2: marks my own last message without composer focus', () => {
-		vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+	test('v2: marks my own last message when the composer has focus', () => {
+		const readSpy = vi.spyOn(chatClient, 'readMessage').mockResolvedValue(true);
+		const store = useStore.getState();
+		store.setApiVersion('2.0.0');
+		store.updateHistory(room.id, [otherMessage(1), myMessage(2)]);
+		store.setInputHasFocus(room.id, true);
+		setup(<MessagesList roomId={room.id} />);
+		expect(readSpy).toHaveBeenCalledTimes(1);
+		expect(readSpy).toHaveBeenCalledWith(room.id, 'mine-2');
+	});
+
+	test('v2: does not mark anything without composer focus', () => {
 		const readSpy = vi.spyOn(chatClient, 'readMessage').mockResolvedValue(true);
 		const store = useStore.getState();
 		store.setApiVersion('2.0.0');
 		store.updateHistory(room.id, [otherMessage(1), myMessage(2)]);
 		setup(<MessagesList roomId={room.id} />);
-		expect(readSpy).toHaveBeenCalledTimes(1);
-		expect(readSpy).toHaveBeenCalledWith(room.id, 'mine-2');
+		expect(readSpy).not.toHaveBeenCalled();
 	});
 });
 

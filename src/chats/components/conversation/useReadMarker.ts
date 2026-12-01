@@ -7,6 +7,7 @@
 import { RefObject, useCallback, useEffect, useRef } from 'react';
 
 import { chatClient } from '../../../network/chatClient/ChatClient';
+import { getInputHasFocus } from '../../../store/selectors/ActiveConversationsSelectors';
 import { getMessagesSelector } from '../../../store/selectors/ChatsRegistrySelectors';
 import { getIsWscPure } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
@@ -14,20 +15,19 @@ import { pickReadTarget, shouldRequestRead } from '../../../utils/readTargetUtil
 
 const BOTTOM_TOLERANCE_PX = 100;
 
-const isUserLookingAtThePage = (): boolean =>
-	document.visibilityState === 'visible' && document.hasFocus();
-
 const isScrolledToBottom = (element: HTMLElement | null): boolean =>
 	!element ||
 	element.scrollHeight - element.scrollTop - element.clientHeight <= BOTTOM_TOLERANCE_PX;
 
 const useReadMarker = (roomId: string, scrollerRef: RefObject<HTMLElement>): (() => void) => {
 	const messages = useStore((store) => getMessagesSelector(store, roomId));
+	const inputHasFocus = useStore((store) => getInputHasFocus(store, roomId));
 	const requestedDates = useRef<Partial<Record<string, number>>>({});
 
 	const markRead = useCallback(() => {
 		const state = useStore.getState();
-		if (!getIsWscPure(state) || !isUserLookingAtThePage()) return;
+		// Same gate as v1: the room counts as seen while its composer has the focus
+		if (!getIsWscPure(state) || !getInputHasFocus(state, roomId)) return;
 		const bottomVisibleId = isScrolledToBottom(scrollerRef.current)
 			? undefined
 			: state.activeConversations[roomId]?.scrollPositionMessageId;
@@ -50,16 +50,7 @@ const useReadMarker = (roomId: string, scrollerRef: RefObject<HTMLElement>): (()
 
 	useEffect(() => {
 		markRead();
-	}, [messages, markRead]);
-
-	useEffect(() => {
-		document.addEventListener('visibilitychange', markRead);
-		window.addEventListener('focus', markRead);
-		return (): void => {
-			document.removeEventListener('visibilitychange', markRead);
-			window.removeEventListener('focus', markRead);
-		};
-	}, [markRead]);
+	}, [messages, inputHasFocus, markRead]);
 
 	return markRead;
 };
