@@ -1,3 +1,9 @@
+## [0.20.12](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.11...v0.20.12) (2026-12-03)
+
+### Other changes
+
+* require Node 24 for development and CI ([#904](https://github.com/zextras/carbonio-ws-collaboration-ui/issues/904)) ([4ea0b74](https://github.com/zextras/carbonio-ws-collaboration-ui/commit/4ea0b74497310cdcda60fbcd58bfd80fb5b8e62e))
+
 ## [0.20.11](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.10...v0.20.11) (2026-12-01)
 
 ### Bug Fixes
