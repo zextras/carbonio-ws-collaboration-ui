@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-export type WsMessage = WsPingMessage | WsUplinkStatusUpdateMessage;
+export type WsMessage = WsPingMessage | WsUplinkStatusUpdateMessage | WsIceRestartMessage;
 
 export type WsPingMessage = {
 	type: 'ping' | 'Ping';
@@ -18,4 +18,9 @@ export type WsUplinkStatusUpdateMessage = {
 	to?: string;
 	maxUplinkTier?: number | null;
 	maxHardwareTier?: number | null;
+};
+
+export type WsIceRestartMessage = {
+	type: 'IceRestart';
+	meetingId: string;
 };

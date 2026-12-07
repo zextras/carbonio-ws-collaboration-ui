@@ -17,7 +17,7 @@ import useEventListener, {
 import usePiPWindow from './usePipWindow';
 import useRouting from './useRouting';
 import { PAGE_INFO_TYPE } from '../meetings/contexts/routerContext';
-import { getMeetingByMeetingId, leaveMeeting } from '../network';
+import { leaveMeeting } from '../network';
 import useTiles from './useTiles';
 import {
 	getMeetingActiveByMeetingId,
@@ -48,12 +48,11 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 	);
 	const setPinnedTile = useStore((store) => store.setPinnedTile);
 	const meetingDisconnection = useStore((store) => store.meetingDisconnection);
-	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
 
 	const { closePipWindow } = usePiPWindow();
 	const tiles = useTiles(meetingId);
 
-	const { goToInfoPage, goToMeetingPage } = useRouting();
+	const { goToInfoPage } = useRouting();
 
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
 
@@ -160,38 +159,24 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 	}, [createSnackbar, mutedByModerator, okLabel]);
 	useEventListener(EventName.MEMBER_MUTED, handleMutedEvent);
 
-	// Show a snackbar when WebSocket reconnects and automatically leave the meeting if the user is no longer present
-	const websocketNetworkStatusPrev = useRef(websocketNetworkStatus);
-	useEffect(() => {
-		if (websocketNetworkStatusPrev.current === false && websocketNetworkStatus === true) {
-			getMeetingByMeetingId(meetingId).then((meeting) => {
-				const userInMeeting = find(
-					meeting?.participants,
-					(member) => member.userId === useStore.getState().session.id
-				);
-				if (userInMeeting) {
-					createSnackbar({
-						key: new Date().toLocaleString(),
-						severity: 'info',
-						label: connectionReestablishedLabel,
-						hideButton: true
-					});
-				} else {
-					meetingDisconnection(meetingId);
-					goToInfoPage(PAGE_INFO_TYPE.GENERAL_ERROR);
-				}
-			});
-		}
-		websocketNetworkStatusPrev.current = websocketNetworkStatus;
-	}, [
-		connectionReestablishedLabel,
-		createSnackbar,
-		goToInfoPage,
-		goToMeetingPage,
-		meetingDisconnection,
-		meetingId,
-		websocketNetworkStatus
-	]);
+	// Show a snackbar when the meeting session survived a WebSocket reconnection
+	const meetingSessionRestoredHandler = useCallback(() => {
+		createSnackbar({
+			key: new Date().toLocaleString(),
+			severity: 'info',
+			label: connectionReestablishedLabel,
+			hideButton: true
+		});
+	}, [connectionReestablishedLabel, createSnackbar]);
+	useEventListener(EventName.MEETING_SESSION_RESTORED, meetingSessionRestoredHandler);
+
+	// Leave the meeting view when the server no longer has the user in the meeting
+	const meetingSessionLostHandler = useCallback(() => {
+		meetingDisconnection(meetingId);
+		closePipWindow();
+		goToInfoPage(PAGE_INFO_TYPE.GENERAL_ERROR);
+	}, [closePipWindow, goToInfoPage, meetingDisconnection, meetingId]);
+	useEventListener(EventName.MEETING_SESSION_LOST, meetingSessionLostHandler);
 };
 
 export default useGeneralMeetingControls;

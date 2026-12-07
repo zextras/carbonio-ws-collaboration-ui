@@ -69,10 +69,10 @@ export class WebSocketClient {
 		this._webSocket = undefined;
 	}
 
-	send(message: WsMessage): void {
-		if (this._webSocket?.readyState === WsReadyState.OPEN) {
-			this._webSocket.send(JSON.stringify(message));
-		}
+	send(message: WsMessage): boolean {
+		if (this._webSocket?.readyState !== WsReadyState.OPEN) return false;
+		this._webSocket.send(JSON.stringify(message));
+		return true;
 	}
 
 	sendUplinkStatusUpdate(

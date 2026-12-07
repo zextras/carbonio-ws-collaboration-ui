@@ -46,7 +46,9 @@ export enum EventName {
 	ROUTE_REDIRECT = 'routeRedirect',
 	MEETING_PARTICIPANT_RAISE_HAND = 'meetingParticipantRaiseHand',
 	MEETING_DECLINED = 'meetingDeclined',
-	MEETING_PARTICIPANT_KICKED = 'meetingParticipantKicked'
+	MEETING_PARTICIPANT_KICKED = 'meetingParticipantKicked',
+	MEETING_SESSION_RESTORED = 'meetingSessionRestored',
+	MEETING_SESSION_LOST = 'meetingSessionLost'
 }
 
 export type NewMessageEvent = {
@@ -139,6 +141,16 @@ export type ParticipantKickedEvent = {
 	data: MeetingLeftEvent;
 };
 
+export type MeetingSessionRestoredEvent = {
+	name: EventName.MEETING_SESSION_RESTORED;
+	data: { meetingId: string };
+};
+
+export type MeetingSessionLostEvent = {
+	name: EventName.MEETING_SESSION_LOST;
+	data: { meetingId: string };
+};
+
 type AppCustomEvent =
 	| NewMessageEvent
 	| IncomingMeetingEvent
@@ -157,7 +169,9 @@ type AppCustomEvent =
 	| RouteRedirectEvent
 	| MeetingParticipantRaiseHandEvent
 	| MeetingDeclinedUseEvent
-	| ParticipantKickedEvent;
+	| ParticipantKickedEvent
+	| MeetingSessionRestoredEvent
+	| MeetingSessionLostEvent;
 
 export const sendCustomEvent = (event: AppCustomEvent): void => {
 	window.dispatchEvent(new CustomEvent(event.name, { detail: event.data }));

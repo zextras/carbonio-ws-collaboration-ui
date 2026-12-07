@@ -199,6 +199,20 @@ describe('WebSocketClient', () => {
 		expect(useStore.getState().connections.status.websocket).toBeTruthy();
 	});
 
+	test('send reports whether the message was written to an open socket', () => {
+		const wsClient = new WebSocketClient();
+		expect(wsClient.send({ type: 'Ping' })).toBe(false);
+
+		wsClient.connect();
+		const socket = wsClient._webSocket as unknown as FakeWebSocket;
+		expect(wsClient.send({ type: 'Ping' })).toBe(false);
+		expect(socket.send).not.toHaveBeenCalled();
+
+		openSocket(wsClient);
+		expect(wsClient.send({ type: 'Ping' })).toBe(true);
+		expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'Ping' }));
+	});
+
 	test('Set apiVersion on store when selected protocol is different from session apiVersion', () => {
 		const wsClient = new WebSocketClient();
 		useStore.getState().setApiVersion('1.6.0');
