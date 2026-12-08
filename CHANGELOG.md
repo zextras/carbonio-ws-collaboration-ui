@@ -1,3 +1,9 @@
+## [0.20.13](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.12...v0.20.13) (2026-12-08)
+
+### Other changes
+
+* **deps:** lock file maintenance ([#906](https://github.com/zextras/carbonio-ws-collaboration-ui/issues/906)) ([17a2f89](https://github.com/zextras/carbonio-ws-collaboration-ui/commit/17a2f89fed804699094f0e8b6a2591269f381de8))
+
 ## [0.20.12](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.11...v0.20.12) (2026-12-03)
 
 ### Other changes
