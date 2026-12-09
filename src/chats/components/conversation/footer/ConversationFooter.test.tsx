@@ -9,9 +9,17 @@ import React from 'react';
 
 import { act, createEvent, fireEvent, screen, waitFor } from '@testing-library/react';
 import { UserEvent } from '@testing-library/user-event';
+import type { FirstAttemptOutcome } from '@zextras/carbonio-ws-collaboration-ui-sdk';
 
 import ConversationFooter from './ConversationFooter';
+import * as InfoApi from '../../../../network/apis/InfoApi';
 import * as api from '../../../../network/apis/RoomsApi';
+import { chatClient } from '../../../../network/chatClient/ChatClient';
+import { wscSdk } from '../../../../network/sdk/wscSdk';
+import {
+	catchUpChatState,
+	handleChatReconnection
+} from '../../../../network/websocket/wsReconnectionHandler';
 import { xmppClient } from '../../../../network/xmpp/XMPPClient';
 import useStore from '../../../../store/Store';
 import {
@@ -31,10 +39,13 @@ import { RootStore } from '../../../../types/store/StoreTypes';
 import { User, UserType } from '../../../../types/store/UserTypes';
 import * as attachmentUtils from '../../../../utils/attachmentUtils';
 import { now } from '../../../../utils/dateUtils';
+import * as FetchUtils from '../../../../utils/FetchUtils';
 
 const iconNavigator2 = 'icon: Navigation2';
 const initText = 'we are gonna se';
 const iconAttach = 'icon: Attach';
+const iconCloseOutline = 'icon: CloseOutline';
+const messageNotSentLabel = 'Message not sent. Please try again';
 
 const mockedRoom: RoomBe = createMockRoom({
 	id: 'roomTest',
@@ -341,6 +352,102 @@ describe('ConversationFooter', () => {
 		await waitFor(() => expect(spySendChatMessageReply).toHaveBeenCalled());
 	});
 
+	test('A message that cannot be sent goes back to the composer and a snackbar says so', async () => {
+		vi.spyOn(chatClient, 'sendChatMessage').mockResolvedValue(false);
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'not sent');
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(textArea).toHaveValue('not sent');
+	});
+
+	test('A reply that cannot be sent goes back to the composer with its quote', async () => {
+		const store = useStore.getState();
+		vi.spyOn(chatClient, 'sendChatMessageReply').mockResolvedValue(false);
+		store.updateHistory(mockedRoom.id, [mockedMessage]);
+		store.setReferenceMessage(mockedRoom.id, {
+			messageId: mockedMessage.id,
+			senderId: mockedMessage.from,
+			stanzaId: mockedMessage.stanzaId,
+			actionType: messageActionType.REPLY
+		});
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'reply not sent');
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(textArea).toHaveValue('reply not sent');
+		expect(screen.getByText('Reply to yourself')).toBeVisible();
+	});
+
+	test('An edit that cannot be sent goes back to the composer with its quote', async () => {
+		const store = useStore.getState();
+		vi.spyOn(chatClient, 'sendChatMessageEdit').mockResolvedValue(false);
+		store.updateHistory(mockedRoom.id, [mockedMessage]);
+		store.setReferenceMessage(mockedRoom.id, {
+			messageId: mockedMessage.id,
+			senderId: mockedMessage.from,
+			stanzaId: mockedMessage.stanzaId,
+			actionType: messageActionType.EDIT
+		});
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'edit not sent');
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(textArea).toHaveValue('edit not sent');
+		expect(screen.getByText('Edit your message')).toBeVisible();
+	});
+
+	test('A message that fails before React clears the composer still goes back to it', async () => {
+		vi.spyOn(chatClient, 'sendChatMessage').mockReturnValue(Promise.resolve(false));
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'failed at once');
+
+		// Outside act, like a browser click: React clears the composer in a later microtask
+		const reactActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+			.IS_REACT_ACT_ENVIRONMENT;
+		(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+		try {
+			screen.getByTestId(iconNavigator2).closest('button')?.click();
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50);
+			});
+		} finally {
+			(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+				reactActEnvironment;
+		}
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(textArea).toHaveValue('failed at once');
+	});
+
+	test('A message that cannot be sent leaves the text written in the meantime', async () => {
+		let resolveSend: ((sent: boolean) => void) | undefined;
+		vi.spyOn(chatClient, 'sendChatMessage').mockReturnValue(
+			new Promise((resolve) => {
+				resolveSend = resolve;
+			})
+		);
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'not sent');
+		await user.click(screen.getByTestId(iconNavigator2));
+		await user.type(textArea, 'written meanwhile');
+		act(() => resolveSend?.(false));
+
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(textArea).toHaveValue('written meanwhile');
+	});
+
 	test('User can edit a message and send it', async () => {
 		const spySendChatMessageEdit = vi.spyOn(xmppClient, 'sendChatMessageEdit');
 		const store = useStore.getState();
@@ -471,6 +578,154 @@ describe('Send message', () => {
 		setup(<ConversationFooter roomId={mockedRoom.id} />);
 
 		expect(screen.queryByTestId(iconAttach)).not.toBeInTheDocument();
+	});
+
+	describe('Files uploaded one after another', () => {
+		const sendTwoFiles = async (): Promise<void> => {
+			vi.spyOn(attachmentUtils, 'getImageSize').mockResolvedValue({ width: 10, height: 10 });
+			const { user } = storeSetupAdvanced();
+			const input = screen.getByTestId('inputSelector') as HTMLInputElement;
+			await user.upload(input, [
+				new File(['a'], 'first.png', { type: 'image/png' }),
+				new File(['b'], 'second.png', { type: 'image/png' })
+			]);
+			await user.click(screen.getByTestId(iconNavigator2));
+		};
+
+		test('A first file whose first attempt is uncertain does not hold the next one', async () => {
+			const spy = vi
+				.spyOn(api, 'addRoomAttachment')
+				.mockImplementation((roomId, file, optionalFields, signal, onFirstAttemptSettled) => {
+					if (file.name === 'first.png') {
+						onFirstAttemptSettled?.('pending');
+						return new Promise<{ id: string }>(() => {
+							// never settles: a background retry
+						});
+					}
+					return Promise.resolve({ id: 'second' });
+				});
+
+			await sendTwoFiles();
+
+			await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+			expect(spy.mock.calls.map((call) => call[1].name)).toEqual(['first.png', 'second.png']);
+		});
+
+		test('The next file never starts before the first attempt of the previous one is over', async () => {
+			let endFirstAttempt = vi.fn<(outcome: FirstAttemptOutcome) => void>();
+			const spy = vi
+				.spyOn(api, 'addRoomAttachment')
+				.mockImplementation((roomId, file, optionalFields, signal, onFirstAttemptSettled) => {
+					if (file.name === 'first.png') {
+						if (onFirstAttemptSettled) endFirstAttempt = vi.fn(onFirstAttemptSettled);
+						return new Promise<{ id: string }>(() => {
+							// never settles: a background retry
+						});
+					}
+					return Promise.resolve({ id: 'second' });
+				});
+
+			await sendTwoFiles();
+			await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+			await act(
+				() =>
+					new Promise<void>((resolve) => {
+						setTimeout(resolve, 50);
+					})
+			);
+			expect(spy).toHaveBeenCalledTimes(1);
+
+			endFirstAttempt('pending');
+
+			await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+		});
+
+		test('A certain rejection of the first file stops the following ones', async () => {
+			const spy = vi
+				.spyOn(api, 'addRoomAttachment')
+				.mockImplementation((roomId, file, optionalFields, signal, onFirstAttemptSettled) => {
+					onFirstAttemptSettled?.('rejected');
+					return Promise.reject(new Error('status ko'));
+				});
+
+			await sendTwoFiles();
+
+			await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+			await act(
+				() =>
+					new Promise<void>((resolve) => {
+						setTimeout(resolve, 50);
+					})
+			);
+			expect(spy).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('An upload still retried in the background', () => {
+		let confirmLater: (() => void) | undefined;
+		let failLater: ((reason: unknown) => void) | undefined;
+
+		const sendPendingFileWithCaption = async (): Promise<UserEvent> => {
+			vi.spyOn(api, 'addRoomAttachment').mockImplementation(
+				(roomId, file, optionalFields, signal, onFirstAttemptSettled) =>
+					new Promise<{ id: string }>((resolve, reject) => {
+						confirmLater = (): void => resolve({ id: 'confirmed' });
+						failLater = reject;
+						signal?.addEventListener('abort', () =>
+							reject(new DOMException('aborted', 'AbortError'))
+						);
+						onFirstAttemptSettled?.('pending');
+					})
+			);
+			const { user } = storeSetupAdvanced();
+			await user.type(await screen.findByTestId('textAreaComposer'), 'a caption');
+			await user.upload(
+				screen.getByTestId('inputSelector') as HTMLInputElement,
+				new File(['hello'], 'hello.pdf', { type: 'application/pdf' })
+			);
+			await user.click(screen.getByTestId(iconNavigator2));
+			await waitFor(() => expect(screen.getByTestId('textAreaComposer')).toHaveValue(''));
+			return user;
+		};
+
+		test('A late rejection gives the caption back to an empty composer', async () => {
+			await sendPendingFileWithCaption();
+
+			act(() => failLater?.(Object.assign(new Error('status ko'), { status: 413 })));
+
+			await waitFor(() => expect(screen.getByTestId('textAreaComposer')).toHaveValue('a caption'));
+		});
+
+		test('A late rejection keeps what has been written since', async () => {
+			const user = await sendPendingFileWithCaption();
+			await user.type(screen.getByTestId('textAreaComposer'), 'something new');
+
+			act(() => failLater?.(Object.assign(new Error('status ko'), { status: 413 })));
+
+			expect(await screen.findByText('Something went wrong uploading hello.pdf')).toBeVisible();
+			expect(screen.getByTestId('textAreaComposer')).toHaveValue('something new');
+		});
+
+		test('The stop button stays while the send is pending and cancels it', async () => {
+			await sendPendingFileWithCaption();
+
+			// The first attempt is over: the composer takes new files again
+			expect(await screen.findByTestId(iconAttach)).toBeInTheDocument();
+			fireEvent.click(screen.getByTestId(iconCloseOutline));
+
+			await waitFor(() => expect(screen.queryByTestId(iconCloseOutline)).not.toBeInTheDocument());
+			expect(screen.getByTestId('textAreaComposer')).toHaveValue('a caption');
+		});
+
+		test('The stop button goes away once the pending send is confirmed', async () => {
+			await sendPendingFileWithCaption();
+			expect(screen.getByTestId(iconCloseOutline)).toBeInTheDocument();
+
+			act(() => confirmLater?.());
+
+			await waitFor(() => expect(screen.queryByTestId(iconCloseOutline)).not.toBeInTheDocument());
+			expect(screen.getByTestId('textAreaComposer')).toHaveValue('');
+		});
 	});
 
 	test('File description is preserved in input when upload failed', async () => {
@@ -896,5 +1151,154 @@ describe('Forward footer', () => {
 		await user.click(exitButton);
 
 		expect(screen.queryByRole('button', { name: 'Exit Selection Mode' })).not.toBeInTheDocument();
+	});
+});
+
+describe('Reconnection on a WSC 2.0.0 backend', () => {
+	afterEach(() => {
+		// The zustand store survives across tests: leave the version un-negotiated
+		useStore.setState({ session: { ...useStore.getState().session, apiVersion: undefined } });
+	});
+
+	test('The catch-up after a reconnection keeps the text being written and its quote', async () => {
+		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		const store = useStore.getState();
+		store.setApiVersion('2.0.0');
+		store.updateHistory(mockedRoom.id, [mockedMessage]);
+		store.setReferenceMessage(mockedRoom.id, {
+			messageId: mockedMessage.id,
+			senderId: mockedMessage.from,
+			stanzaId: mockedMessage.stanzaId,
+			actionType: messageActionType.REPLY
+		});
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'still writing');
+		act(() => catchUpChatState());
+
+		expect(textArea).toHaveValue('still writing');
+		expect(screen.getByText('Reply to yourself')).toBeVisible();
+	});
+
+	test('A reply sent after the catch-up, before its quoted message reloads, is still a reply', async () => {
+		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		const sendReply = vi.spyOn(chatClient, 'sendChatMessageReply').mockResolvedValue(true);
+		const sendPlain = vi.spyOn(chatClient, 'sendChatMessage');
+		const store = useStore.getState();
+		store.setApiVersion('2.0.0');
+		store.updateHistory(mockedRoom.id, [mockedMessage]);
+		store.setReferenceMessage(mockedRoom.id, {
+			messageId: mockedMessage.id,
+			senderId: mockedMessage.from,
+			stanzaId: mockedMessage.stanzaId,
+			actionType: messageActionType.REPLY
+		});
+		const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+
+		const textArea = screen.getByRole('textbox');
+		await user.type(textArea, 'answer');
+		act(() => catchUpChatState());
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(sendReply).toHaveBeenCalledWith(
+			mockedRoom.id,
+			'answer',
+			mockedMessage.from,
+			mockedMessage.stanzaId
+		);
+		expect(sendPlain).not.toHaveBeenCalled();
+	});
+
+	describe('A send still pending when the backend goes back to 1.x', () => {
+		const flipBackTo1x = (): void => {
+			vi.spyOn(InfoApi, 'getToken').mockResolvedValue({ zmToken: 'token' });
+			vi.spyOn(xmppClient, 'connect').mockImplementation(() => undefined);
+			useStore.getState().setApiVersion('1.6.14');
+			act(() => handleChatReconnection(true));
+		};
+
+		test('A message returns to the composer and a snackbar says it was not sent', async () => {
+			// No answer: the SDK keeps the send pending
+			vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}));
+			useStore.getState().setApiVersion('2.0.0');
+			const { user } = setup(<ConversationFooter roomId={mockedRoom.id} />);
+			const textArea = screen.getByRole('textbox');
+			await user.type(textArea, 'still pending');
+			await user.click(screen.getByTestId(iconNavigator2));
+			await waitFor(() => expect(textArea).toHaveValue(''));
+
+			const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			flipBackTo1x();
+
+			expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+			expect(textArea).toHaveValue('still pending');
+			expect(errorSpy).toHaveBeenCalledWith(
+				'chatClient.sendChatMessage: message send failed',
+				expect.objectContaining({ name: 'ResetError' })
+			);
+		});
+
+		test('An upload retried in the background loses its stop button and gives the caption back', async () => {
+			// An uncertain failure: the SDK schedules a retry and reports the first attempt as pending
+			vi.spyOn(FetchUtils, 'sendAttachmentFetchAPI').mockRejectedValue(
+				new TypeError('Failed to fetch')
+			);
+			useStore.getState().setApiVersion('2.0.0');
+			const { user } = storeSetupAdvanced();
+			await user.type(await screen.findByTestId('textAreaComposer'), 'a caption');
+			await user.upload(
+				screen.getByTestId('inputSelector') as HTMLInputElement,
+				new File(['hello'], 'hello.txt', { type: 'text/plain' })
+			);
+			await user.click(screen.getByTestId(iconNavigator2));
+			await waitFor(() => expect(screen.getByTestId('textAreaComposer')).toHaveValue(''));
+			expect(screen.getByTestId(iconCloseOutline)).toBeInTheDocument();
+
+			flipBackTo1x();
+
+			await waitFor(() => expect(screen.queryByTestId(iconCloseOutline)).not.toBeInTheDocument());
+			expect(screen.getByTestId('textAreaComposer')).toHaveValue('a caption');
+			expect(await screen.findByText('Something went wrong uploading hello.txt')).toBeVisible();
+		});
+	});
+});
+
+describe('First message of a new 1:1 on a WSC 2.0.0 backend', () => {
+	afterEach(() => {
+		// The zustand store survives across tests: leave the version un-negotiated
+		useStore.setState({ session: { ...useStore.getState().session, apiVersion: undefined } });
+	});
+
+	test('A message that cannot be sent once the room exists goes back to the new room', async () => {
+		const newRoom = createMockRoom({
+			id: 'room-new',
+			type: RoomType.ONE_TO_ONE,
+			members: [createMockMember({ userId: 'idPaolo' }), createMockMember({ userId: 'idRoberto' })]
+		});
+		vi.spyOn(api, 'replacePlaceholderRoom').mockImplementation(() => {
+			useStore.getState().addRooms([newRoom]);
+			useStore.getState().removePlaceholderRoom('idRoberto');
+			return Promise.resolve(newRoom);
+		});
+		// The room is created, the send in it is refused
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const store = useStore.getState();
+		store.setApiVersion('2.0.0');
+		store.setPlaceholderRoom('idRoberto');
+		const { user } = setup(<ConversationFooter roomId="placeholder-idRoberto" />);
+
+		await user.type(screen.getByRole('textbox'), 'first message');
+		await user.click(screen.getByTestId(iconNavigator2));
+
+		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(useStore.getState().activeConversations[newRoom.id]?.draftMessage?.text).toBe(
+			'first message'
+		);
+		expect(
+			useStore.getState().activeConversations['placeholder-idRoberto']?.draftMessage
+		).toBeUndefined();
+		expect(errorSpy).toHaveBeenCalled();
 	});
 });

@@ -10,6 +10,7 @@ import { screen } from '@testing-library/react';
 
 import MeetingNotification from './MeetingNotification';
 import * as MeetingsApi from '../../network/apis/MeetingsApi';
+import { chatClient } from '../../network/chatClient/ChatClient';
 import { xmppClient } from '../../network/xmpp/XMPPClient';
 import useStore from '../../store/Store';
 import { createMockMeeting, createMockRoom, createMockUser } from '../../tests/createMock';
@@ -18,6 +19,7 @@ import { RoomType } from '../../types/store/RoomTypes';
 
 const sendAQuickMessage = 'Send a quick message';
 const joinMeeting = 'Join meeting';
+const iconSend = 'icon: Navigation2';
 
 const user = createMockUser({ id: 'userId', name: 'User' });
 const room = createMockRoom({ id: 'roomId', type: RoomType.ONE_TO_ONE });
@@ -45,7 +47,7 @@ describe('MeetingNotification', () => {
 
 		expect(screen.getByTitle(user.name)).toBeInTheDocument();
 		expect(screen.getByText(sendAQuickMessage)).toBeInTheDocument();
-		expect(screen.getByTestId('icon: Navigation2')).toBeInTheDocument();
+		expect(screen.getByTestId(iconSend)).toBeInTheDocument();
 		expect(screen.getByText('Decline')).toBeInTheDocument();
 		expect(screen.getByText('Decline')).not.toBeDisabled();
 		expect(screen.getByText(joinMeeting)).toBeInTheDocument();
@@ -64,8 +66,26 @@ describe('MeetingNotification', () => {
 			/>
 		);
 		await userEvent.type(screen.getByPlaceholderText(sendAQuickMessage), 'Hello');
-		await userEvent.click(screen.getByTestId('icon: Navigation2'));
+		await userEvent.click(screen.getByTestId(iconSend));
 		expect(spyOnSendChatMessage).toHaveBeenCalled();
+	});
+
+	test('A quick message that cannot be sent goes back to the input and a snackbar says so', async () => {
+		vi.spyOn(chatClient, 'sendChatMessage').mockResolvedValue(false);
+		const { user: userEvent } = setup(
+			<MeetingNotification
+				id={'notificationId'}
+				from={user.id}
+				meetingId={'meetingId'}
+				removeNotification={mockRemoveNotification}
+				stopMeetingSound={vi.fn()}
+			/>
+		);
+		await userEvent.type(screen.getByPlaceholderText(sendAQuickMessage), 'Hello');
+		await userEvent.click(screen.getByTestId(iconSend));
+
+		expect(await screen.findByText('Message not sent. Please try again')).toBeVisible();
+		expect(screen.getByPlaceholderText(sendAQuickMessage)).toHaveValue('Hello');
 	});
 
 	test('User can send a message clicking Enter', async () => {
