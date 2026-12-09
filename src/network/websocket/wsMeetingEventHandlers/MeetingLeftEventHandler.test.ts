@@ -19,7 +19,9 @@ import {
 	MeetingLeftReason
 } from '../../../types/network/websocket/wsMeetingEvents';
 import { RoomType } from '../../../types/store/RoomTypes';
+import * as MeetingsApi from '../../apis/MeetingsApi';
 import SubscriptionsManager from '../../webRTC/SubscriptionsManager';
+import { meetingSessionGuard } from '../meetingSessionGuard';
 
 const room = createMockRoom();
 const meeting = createMockMeeting({ roomId: room.id });
@@ -43,6 +45,12 @@ const meetingWith12Participants = createMockMeeting({
 		createMockParticipants({ userId: 'user12' })
 	]
 });
+
+const flushPromises = (): Promise<void> =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 0);
+	});
+
 const event: MeetingLeftEvent = {
 	type: WsEventType.MEETING_PARTICIPANT_LEFT,
 	sentDate: '2022-01-01T00:00:00.000Z',
@@ -110,9 +118,59 @@ describe('meetingLeftEventHandler kick tests', () => {
 		expect(dispatchEvent).not.toHaveBeenCalled();
 	});
 
-	test('A custom event is not sent if I leave on my own', () => {
+	test('A custom event is not sent if I leave on my own', async () => {
+		const getMeeting = vi.spyOn(MeetingsApi, 'getMeetingByMeetingId').mockResolvedValue(meeting);
+		meetingSessionGuard.setLeaving(meeting.id, true);
+		onTestFinished(() => meetingSessionGuard.setLeaving(meeting.id, false));
 		const dispatchEvent = vi.spyOn(window, 'dispatchEvent');
+
 		meetingLeftEventHandler({ ...kickedEvent, reason: MeetingLeftReason.LEFT });
+		await flushPromises();
+
+		expect(getMeeting).not.toHaveBeenCalled();
 		expect(dispatchEvent).not.toHaveBeenCalled();
+	});
+
+	test('The server is asked for my membership when I did not ask to leave', async () => {
+		const getMeeting = vi.spyOn(MeetingsApi, 'getMeetingByMeetingId').mockResolvedValue(meeting);
+
+		meetingLeftEventHandler({ ...kickedEvent, reason: MeetingLeftReason.LEFT });
+		await flushPromises();
+
+		expect(getMeeting).toHaveBeenCalledExactlyOnceWith(meeting.id);
+	});
+});
+
+describe('meetingLeftEventHandler own departure tests', () => {
+	const myLeftEvent: MeetingLeftEvent = { ...event, userId: 'myUserId' };
+
+	test.each([MeetingLeftReason.LEFT, undefined])(
+		'The membership is verified when the server reports my departure with reason %s',
+		(reason) => {
+			const verify = vi
+				.spyOn(meetingSessionGuard, 'verifyMembership')
+				.mockImplementation(() => undefined);
+			meetingLeftEventHandler({ ...myLeftEvent, reason });
+			expect(verify).toHaveBeenCalledExactlyOnceWith(meeting.id);
+		}
+	);
+
+	test('The membership is not verified when I am kicked', () => {
+		const verify = vi.spyOn(meetingSessionGuard, 'verifyMembership');
+		meetingLeftEventHandler({ ...myLeftEvent, reason: MeetingLeftReason.KICKED });
+		expect(verify).not.toHaveBeenCalled();
+	});
+
+	test('The membership is not verified when another participant leaves', () => {
+		const verify = vi.spyOn(meetingSessionGuard, 'verifyMembership');
+		meetingLeftEventHandler(event);
+		expect(verify).not.toHaveBeenCalled();
+	});
+
+	test('The membership is not verified for a meeting that is not active in this tab', () => {
+		useStore.getState().meetingDisconnection(meeting.id);
+		const verify = vi.spyOn(meetingSessionGuard, 'verifyMembership');
+		meetingLeftEventHandler(myLeftEvent);
+		expect(verify).not.toHaveBeenCalled();
 	});
 });

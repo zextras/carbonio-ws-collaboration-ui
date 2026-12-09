@@ -21,6 +21,7 @@ export type MeetingBe = {
 
 export type MeetingParticipantBe = {
 	userId: string;
+	queueId?: string;
 	audioStreamEnabled?: boolean;
 	videoStreamEnabled?: boolean;
 	screenStreamEnabled?: boolean;
