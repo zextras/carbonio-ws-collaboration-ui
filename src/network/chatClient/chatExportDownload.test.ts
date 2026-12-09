@@ -29,21 +29,44 @@ describe('chatExportDownload', () => {
 		);
 	});
 
-	test('downloadChatExport triggers a native download with the resolved filename', async () => {
+	const stubLink = (): HTMLAnchorElement => {
+		const link = { href: '', download: '', click: vi.fn(), remove: vi.fn() };
+		vi.spyOn(document, 'createElement').mockReturnValue(link as unknown as HTMLAnchorElement);
+		vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+		return link as unknown as HTMLAnchorElement;
+	};
+
+	test('downloadChatExport saves the export with the resolved filename', async () => {
 		vi.mocked(resolveChatExportName).mockResolvedValue('My Chat');
-		const click = vi.fn();
-		const remove = vi.fn();
-		const link = { href: '', download: '', click, remove } as unknown as HTMLAnchorElement;
-		vi.spyOn(document, 'createElement').mockReturnValue(link);
-		const append = vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+		const fetchMock = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValue(new Response('exported chat', { status: 200 }));
+		const blobUrl = 'blob:export';
+		const createObjectURL = vi.fn().mockReturnValue(blobUrl);
+		const revokeObjectURL = vi.fn();
+		vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+		const link = stubLink();
 
 		await downloadChatExport('room-1');
 
 		expect(resolveChatExportName).toHaveBeenCalledWith('room-1');
-		expect(link.href).toContain('/services/chats/rooms/room-1/messages/export');
+		expect(fetchMock).toHaveBeenCalledWith(getChatExportUrl('room-1'));
+		// The link points to the downloaded content, not to the export URL: the server
+		// Content-Disposition would otherwise rename the file
+		expect(link.href).toBe(blobUrl);
 		expect(link.download).toBe('My Chat.txt');
-		expect(click).toHaveBeenCalledTimes(1);
-		expect(append).toHaveBeenCalledWith(link);
-		expect(remove).toHaveBeenCalledTimes(1);
+		expect(link.click).toHaveBeenCalledTimes(1);
+		expect(link.remove).toHaveBeenCalledTimes(1);
+		expect(revokeObjectURL).toHaveBeenCalledWith(blobUrl);
+	});
+
+	test('downloadChatExport rejects and saves nothing when the export fails', async () => {
+		vi.mocked(resolveChatExportName).mockResolvedValue('My Chat');
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('error page', { status: 500 }));
+		const link = stubLink();
+
+		await expect(downloadChatExport('room-1')).rejects.toThrow('status 500');
+
+		expect(link.click).not.toHaveBeenCalled();
 	});
 });

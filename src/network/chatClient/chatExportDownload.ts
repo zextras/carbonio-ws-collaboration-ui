@@ -18,13 +18,21 @@ export async function downloadChatExport(roomId: string): Promise<void> {
 	// The room name can still be unresolved at click time (store.users hydrates
 	// lazily): resolveChatExportName makes one last direct attempt before
 	// falling back to the roomId, so naming isn't left to a stale snapshot.
-	const fileName = await resolveChatExportName(roomId);
+	const [fileName, response] = await Promise.all([
+		resolveChatExportName(roomId),
+		fetch(getChatExportUrl(roomId))
+	]);
+	if (!response.ok) {
+		throw new Error(`downloadChatExport: export failed with status ${response.status}`);
+	}
+	// The server names the file in its Content-Disposition, which wins over the `download`
+	// attribute of a link to the export URL: saving from a blob keeps the naming on the FE.
+	const blobUrl = URL.createObjectURL(await response.blob());
 	const link = document.createElement('a');
-	link.href = getChatExportUrl(roomId);
-	// For a same-origin response the `download` attribute sets the saved filename,
-	// overriding the server Content-Disposition, so naming stays on the FE.
+	link.href = blobUrl;
 	link.download = `${fileName}.txt`;
 	document.body.appendChild(link);
 	link.click();
 	link.remove();
+	URL.revokeObjectURL(blobUrl);
 }
