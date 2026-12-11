@@ -6,29 +6,19 @@
  */
 
 import { produce } from 'immer';
-import { remove } from 'lodash';
 import { StateCreator } from 'zustand';
 
-import BidirectionalConnectionAudioInOut from '../../network/webRTC/BidirectionalConnectionAudioInOut';
-import ConnectionQualityMonitor from '../../network/webRTC/ConnectionQualityMonitor';
-import ScreenOutConnection from '../../network/webRTC/ScreenOutConnection';
-import VideoOutConnection from '../../network/webRTC/VideoOutConnection';
-import VideoScreenInConnection from '../../network/webRTC/VideoScreenInConnection';
+import MeetingMediaSession from '../../network/media/MeetingMediaSession';
 import {
 	ActiveMeetingSlice,
 	MeetingChatVisibility,
 	MeetingAccordionType,
 	MeetingViewType,
 	STREAM_TYPE,
-	StreamsSubscriptionMap,
-	Subscription,
 	TileData,
 	VirtualBackgroundType
 } from '../../types/store/ActiveMeetingTypes';
 import { RootStore } from '../../types/store/StoreTypes';
-
-const isCurrentMeeting = (store: RootStore, meetingId: string): boolean =>
-	meetingId === store.activeMeeting?.meetingId;
 
 export const useActiveMeetingSlice: StateCreator<
 	RootStore,
@@ -48,51 +38,17 @@ export const useActiveMeetingSlice: StateCreator<
 			deviceId?: string;
 		}
 	): void => {
-		// stop a previous meeting's quality monitor if we reconnect without an explicit disconnect
-		const prev = get().activeMeeting;
-		if (prev) {
-			prev.qualityMonitor?.stop();
-			prev.bidirectionalAudioConn?.closePeerConnection();
-			prev.videoScreenIn?.closePeerConnection();
-			prev.videoOutConn?.closePeerConnection();
-			prev.screenOutConn?.closePeerConnection();
-		}
-		const audioConn = new BidirectionalConnectionAudioInOut(
-			meetingId,
-			!!audioStream?.enabled,
-			audioStream?.deviceId
-		);
-		const videoScreenIn = new VideoScreenInConnection(meetingId);
-		const videoOutConn = new VideoOutConnection(
-			meetingId,
-			!!videoStream?.enabled,
-			videoStream?.deviceId
-		);
-		const screenOutConn = new ScreenOutConnection(meetingId);
-		const qualityMonitor = new ConnectionQualityMonitor(
-			meetingId,
-			audioConn,
-			videoOutConn,
-			screenOutConn,
-			videoScreenIn
-		);
+		get().activeMeeting?.mediaSession.dispose();
+		const mediaSession = new MeetingMediaSession(meetingId, audioStream, videoStream);
 		set(
 			produce((draft: RootStore) => {
 				draft.activeMeeting = {
 					meetingId,
-					// Peer connections and streams
-					bidirectionalAudioConn: audioConn,
-					videoScreenIn,
-					videoOutConn,
-					screenOutConn,
-					qualityMonitor,
-					connectionQuality: {},
-					tileCeilings: {},
+					mediaSession,
 					localStreams: {
 						selectedAudioDeviceId: audioStream?.deviceId,
 						selectedVideoDeviceId: videoStream?.deviceId
 					},
-					subscription: {},
 					// Default graphic values
 					sidebarStatus: {
 						[MeetingAccordionType.GENERAL]: true,
@@ -108,24 +64,19 @@ export const useActiveMeetingSlice: StateCreator<
 					virtualBackground: {
 						backgroundImage: VirtualBackgroundType.NONE
 					},
-					talkingUsers: [],
 					usersWithHandRaised: []
 				};
 			}),
 			false,
 			'AM/MEETING_CONNECTION'
 		);
-		qualityMonitor.emitInitial().catch(() => {});
 	},
 	meetingDisconnection: (meetingId: string): void => {
+		const { activeMeeting } = get();
+		if (activeMeeting?.meetingId !== meetingId) return;
+		activeMeeting.mediaSession.dispose();
 		set(
 			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.qualityMonitor.stop();
-				draft.activeMeeting.bidirectionalAudioConn?.closePeerConnection();
-				draft.activeMeeting.videoScreenIn?.closePeerConnection();
-				draft.activeMeeting.videoOutConn?.closePeerConnection();
-				draft.activeMeeting.screenOutConn?.closePeerConnection();
 				draft.activeMeeting = undefined;
 			}),
 			false,
@@ -168,16 +119,6 @@ export const useActiveMeetingSlice: StateCreator<
 			}),
 			false,
 			'AM/SET_SELECTED_DEVICE_ID'
-		);
-	},
-	setSubscribedTracks: (meetingId: string, streams: StreamsSubscriptionMap): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.subscription = streams;
-			}),
-			false,
-			'AM/SET_SUBSCRIPTION'
 		);
 	},
 	setMeetingSidebarStatus: (accordionType: MeetingAccordionType, status: boolean): void => {
@@ -252,74 +193,6 @@ export const useActiveMeetingSlice: StateCreator<
 			'AM/SET_PINNED_TILE'
 		);
 	},
-	setTalkingUser: (userId: string, isTalking: boolean): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!draft.activeMeeting) return;
-
-				const { talkingUsers } = draft.activeMeeting;
-				if (isTalking) {
-					if (!talkingUsers.includes(userId)) {
-						talkingUsers.push(userId);
-					}
-				} else {
-					remove(talkingUsers, (id) => id === userId);
-				}
-			}),
-			false,
-			'AM/SET_IS_TALKING'
-		);
-	},
-	setRemoveSubscription: (meetingId: string, subToRemove: Subscription): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.videoScreenIn?.subscriptionManager?.removeSubscription(subToRemove);
-				delete draft.activeMeeting.subscription[`${subToRemove.userId}-${subToRemove.type}`];
-			}),
-			false,
-			'AM/REMOVE_SUB'
-		);
-	},
-	setAddSubscription: (meetingId: string, subToAdd: Subscription): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.videoScreenIn?.subscriptionManager?.addSubscription(subToAdd);
-			}),
-			false,
-			'AM/ADD_SUB'
-		);
-	},
-	setUpdateSubscription: (meetingId: string, subsToRequest: Subscription[]): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.videoScreenIn?.subscriptionManager?.updateSubscription(subsToRequest);
-			}),
-			false,
-			'AM/UPDATE_SUB'
-		);
-	},
-	setDeleteSubscription: (
-		meetingId: string,
-		subIdToDelete: string,
-		streamType: STREAM_TYPE[]
-	): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.videoScreenIn?.subscriptionManager?.deleteSubscription(
-					subIdToDelete,
-					streamType
-				);
-				draft.activeMeeting.videoScreenIn?.removeStream(subIdToDelete, streamType);
-				delete draft.activeMeeting.subscription[`${subIdToDelete}-${streamType}`];
-			}),
-			false,
-			'AM/DELETE_SUB'
-		);
-	},
 	setBackgroundStream: (stream: MediaStream): void => {
 		set(
 			produce((draft: RootStore) => {
@@ -370,26 +243,6 @@ export const useActiveMeetingSlice: StateCreator<
 			}),
 			false,
 			'AM/SET_USER_WITH_HAND_RAISED'
-		);
-	},
-	setTileCeiling: (meetingId: string, key: string, rung: number): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.tileCeilings[key] = rung;
-			}),
-			false,
-			'AM/SET_TILE_CEILING'
-		);
-	},
-	removeTileCeiling: (meetingId: string, key: string): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				delete draft.activeMeeting.tileCeilings[key];
-			}),
-			false,
-			'AM/REMOVE_TILE_CEILING'
 		);
 	}
 });

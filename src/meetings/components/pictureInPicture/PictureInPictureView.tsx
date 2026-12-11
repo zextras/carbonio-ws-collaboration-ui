@@ -11,12 +11,12 @@ import { useTranslation } from 'react-i18next';
 
 import useMediaDevices from '../../../hooks/useMediaDevices';
 import useTilesOrder from '../../../hooks/useTilesOrder';
-import { updateAudioStreamStatus, updateMediaOffer } from '../../../network';
+import { updateAudioStreamStatus } from '../../../network';
 import {
-	getNameOfFirstTalkingUser,
 	getSelectedAudioDeviceId,
 	getSelectedVideoDeviceId
 } from '../../../store/selectors/ActiveMeetingSelectors';
+import { getNameOfFirstTalkingUser } from '../../../store/selectors/MeetingMediaSelectors';
 import {
 	getMeeting,
 	getParticipantAudioStatus,
@@ -25,7 +25,6 @@ import {
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
-import { getVideoStream } from '../../../utils/UserMediaManager';
 import { RouterContext } from '../../contexts/routerContext';
 import LeaveMeetingButton from '../meetingActionsBar/LeaveMeetingButton';
 import MeetingDuration from '../meetingActionsBar/MeetingDuration';
@@ -56,13 +55,12 @@ const PictureInPictureView = (): ReactElement => {
 	const myUserId = useStore(getUserId);
 	const meeting = useStore((store) => getMeeting(store, meetingId!));
 	const whoIsSpeaking = useStore(getNameOfFirstTalkingUser);
-	const videoOutConn = useStore((store) => store.activeMeeting?.videoOutConn);
+	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
 	const selectedVideoDeviceId = useStore(getSelectedVideoDeviceId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
 	const selectedAudioDeviceId = useStore(getSelectedAudioDeviceId);
 	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
-	const bidirectionalAudioConn = useStore((store) => store.activeMeeting?.bidirectionalAudioConn);
 
 	const { permission: audioPermission } = useMediaDevices('audio');
 	const { permission: videoPermission } = useMediaDevices('video');
@@ -82,24 +80,24 @@ const PictureInPictureView = (): ReactElement => {
 			event.stopPropagation();
 			try {
 				if (!audioStatus) {
-					await bidirectionalAudioConn?.unmuteAudioTrack(selectedAudioDeviceId);
+					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
 					await updateAudioStreamStatus(meetingId!, !audioStatus);
 				} else {
-					bidirectionalAudioConn?.muteAudioTrack();
+					mediaSession?.muteMicrophone();
 					await updateAudioStreamStatus(meetingId!, !audioStatus);
 				}
 			} catch (e) {
 				// Roll back the local track state to keep it consistent
 				// with the server-side status that failed to update
 				if (audioStatus) {
-					bidirectionalAudioConn?.unmuteAudioTrack(selectedAudioDeviceId).catch(() => undefined);
+					mediaSession?.unmuteMicrophone(selectedAudioDeviceId).catch(() => undefined);
 				} else {
-					bidirectionalAudioConn?.muteAudioTrack();
+					mediaSession?.muteMicrophone();
 				}
 				console.error(e);
 			}
 		},
-		[audioStatus, bidirectionalAudioConn, meetingId, selectedAudioDeviceId]
+		[audioStatus, mediaSession, meetingId, selectedAudioDeviceId]
 	);
 
 	const toggleVideoStream = useCallback(
@@ -107,19 +105,15 @@ const PictureInPictureView = (): ReactElement => {
 			event.stopPropagation();
 			try {
 				if (videoStatus) {
-					await videoOutConn?.stopVideo();
-				} else if (videoOutConn?.peerConn) {
-					const stream = await getVideoStream(selectedVideoDeviceId);
-					await videoOutConn?.updateLocalStreamTrack(stream);
-					await updateMediaOffer(meetingId!, STREAM_TYPE.VIDEO, true);
+					await mediaSession?.stopVideo();
 				} else {
-					await videoOutConn?.startVideo(selectedVideoDeviceId);
+					await mediaSession?.startVideo(selectedVideoDeviceId);
 				}
 			} catch (error) {
 				console.log(error);
 			}
 		},
-		[videoStatus, videoOutConn, selectedVideoDeviceId, meetingId]
+		[videoStatus, mediaSession, selectedVideoDeviceId]
 	);
 
 	const { centralTile } = useTilesOrder(meetingId!);

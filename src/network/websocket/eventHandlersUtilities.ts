@@ -46,11 +46,6 @@ export const getEventArea = (eventType: WsEventType): EventArea | undefined => {
 		case WsEventType.MEETING_DECLINED:
 		case WsEventType.MEETING_AUDIO_STREAM_CHANGED:
 		case WsEventType.MEETING_MEDIA_STREAM_CHANGED:
-		case WsEventType.MEETING_AUDIO_ANSWERED:
-		case WsEventType.MEETING_SDP_ANSWERED:
-		case WsEventType.MEETING_SDP_OFFERED:
-		case WsEventType.MEETING_PARTICIPANT_SUBSCRIBED:
-		case WsEventType.MEETING_PARTICIPANT_TALKING:
 		case WsEventType.MEETING_PARTICIPANT_CLASHED:
 		case WsEventType.MEETING_WAITING_PARTICIPANT_JOINED:
 		case WsEventType.MEETING_WAITING_PARTICIPANT_ACCEPTED:
@@ -59,8 +54,7 @@ export const getEventArea = (eventType: WsEventType): EventArea | undefined => {
 		case WsEventType.MEETING_RECORDING_STARTED:
 		case WsEventType.MEETING_RECORDING_STOPPED:
 		case WsEventType.MEETING_PARTICIPANT_HAND_RAISED:
-		case WsEventType.MEETING_PARTICIPANT_HAND_RAISED_LIST:
-		case WsEventType.MEETING_PARTICIPANT_UPLINK_STATUS_CHANGED: {
+		case WsEventType.MEETING_PARTICIPANT_HAND_RAISED_LIST: {
 			return EventArea.MEETING;
 		}
 		default: {

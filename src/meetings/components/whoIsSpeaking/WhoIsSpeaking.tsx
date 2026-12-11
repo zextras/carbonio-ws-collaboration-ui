@@ -10,7 +10,7 @@ import { Container } from '@zextras/carbonio-design-system';
 import { forEach, some } from 'lodash';
 
 import SpeakingElement from './SpeakingElement';
-import { getTalkingList } from '../../../store/selectors/ActiveMeetingSelectors';
+import { getTalkingList } from '../../../store/selectors/MeetingMediaSelectors';
 import useStore from '../../../store/Store';
 import { STREAM_TYPE, TileData } from '../../../types/store/ActiveMeetingTypes';
 

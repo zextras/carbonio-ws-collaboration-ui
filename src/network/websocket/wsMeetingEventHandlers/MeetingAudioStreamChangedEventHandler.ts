@@ -16,24 +16,17 @@ export const meetingAudioStreamChangedEventHandler = (
 	const state = useStore.getState();
 	state.changeStreamStatus(event.meetingId, event.userId, STREAM_TYPE.AUDIO, event.active);
 
-	if (isMeetingActive(event.meetingId)) {
-		// If user is talking, delete his id from the isTalking array
-		if (!event.active) {
-			state.setTalkingUser(event.userId, false);
-		}
+	if (isMeetingActive(event.meetingId) && isMyId(event.userId)) {
+		// Send to session user audio feedback on audio status changes
+		event.active
+			? sendAudioFeedback(MeetingSoundFeedback.MEETING_AUDIO_ON)
+			: sendAudioFeedback(MeetingSoundFeedback.MEETING_AUDIO_OFF);
 
-		if (isMyId(event.userId)) {
-			// Send to session user audio feedback on audio status changes
-			event.active
-				? sendAudioFeedback(MeetingSoundFeedback.MEETING_AUDIO_ON)
-				: sendAudioFeedback(MeetingSoundFeedback.MEETING_AUDIO_OFF);
-
-			// Mute the tile if someone performed this state on me
-			if (!event.active && !!event.moderatorId) {
-				state.activeMeeting?.bidirectionalAudioConn?.muteAudioTrack();
-				// Custom event to show snackbar
-				sendCustomEvent({ name: EventName.MEMBER_MUTED, data: event });
-			}
+		// Mute the tile if someone performed this state on me
+		if (!event.active && !!event.moderatorId) {
+			state.activeMeeting?.mediaSession.muteMicrophone();
+			// Custom event to show snackbar
+			sendCustomEvent({ name: EventName.MEMBER_MUTED, data: event });
 		}
 	}
 };

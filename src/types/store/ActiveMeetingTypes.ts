@@ -4,13 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import ConnectionQualityMonitor from '../../network/webRTC/ConnectionQualityMonitor';
-import {
-	IBidirectionalConnectionAudioInOut,
-	IScreenOutConnection,
-	IVideoScreenInConnection,
-	IVideoOutConnection
-} from '../network/webRTC/webRTC';
+import MeetingMediaSession from '../../network/media/MeetingMediaSession';
 
 export type ActiveMeetingSlice = {
 	activeMeeting: ActiveMeeting | undefined;
@@ -29,55 +23,28 @@ export type ActiveMeetingSlice = {
 	setLocalStreams: (streamType: STREAM_TYPE, stream: MediaStream) => void;
 	removeLocalStreams: (streamType: STREAM_TYPE) => void;
 	setSelectedDeviceId: (streamType: STREAM_TYPE, deviceId: string) => void;
-	setSubscribedTracks: (meetingId: string, streams: StreamsSubscriptionMap) => void;
 	setMeetingSidebarStatus: (sidebarType: MeetingAccordionType, status: boolean) => void;
 	setMeetingChatVisibility: (visibilityStatus: MeetingChatVisibility) => void;
 	setMeetingViewSelected: (viewType: MeetingViewType) => void;
 	setIsCarouseVisible: (status: boolean) => void;
 	setPinnedTile: (tile: TileData | undefined) => void;
-	setTalkingUser: (userId: string, isTalking: boolean) => void;
-	setRemoveSubscription: (meetingId: string, subToRemove: Subscription) => void;
-	setAddSubscription: (meetingId: string, subToAdd: Subscription) => void;
-	setUpdateSubscription: (meetingId: string, subsToRequest: Subscription[]) => void;
-	setDeleteSubscription: (
-		meetingId: string,
-		subIdToDelete: string,
-		streamType: STREAM_TYPE[]
-	) => void;
 	setBackgroundStream: (stream: MediaStream) => void;
 	removeBackgroundStream: () => void;
 	setBackgroundImage: (image: VirtualBackgroundType) => void;
 	setUserWithHandRaised: (userId: string, isRaised: boolean) => void;
-	setTileCeiling: (meetingId: string, key: string, rung: number) => void;
-	removeTileCeiling: (meetingId: string, key: string) => void;
 };
 
 export type ActiveMeeting = {
 	meetingId: string;
-	bidirectionalAudioConn: IBidirectionalConnectionAudioInOut;
-	videoScreenIn: IVideoScreenInConnection;
-	videoOutConn: IVideoOutConnection;
-	screenOutConn: IScreenOutConnection;
-	qualityMonitor: ConnectionQualityMonitor;
-	connectionQuality: Record<string, ConnectionQualityInfo>;
-	tileCeilings: Record<string, number>;
+	mediaSession: MeetingMediaSession;
 	localStreams: LocalStreams;
-	subscription: StreamsSubscriptionMap;
 	sidebarStatus: SidebarStatus;
 	chatVisibility: MeetingChatVisibility;
 	meetingViewSelected: MeetingViewType;
 	isCarouselVisible: boolean;
 	virtualBackground: VirtualBackground;
-	talkingUsers: string[];
 	usersWithHandRaised: string[];
 	pinnedTile?: PinnedTile;
-};
-
-export type ConnectionQualityInfo = {
-	networkScore: number | null;
-	changedAt: number;
-	maxUplinkTier?: number | null;
-	maxHardwareTier?: number | null;
 };
 
 export enum MeetingAccordionType {
@@ -122,25 +89,6 @@ export enum STREAM_TYPE {
 	VIDEO = 'video',
 	AUDIO = 'audio'
 }
-
-export type Subscription = {
-	userId: string;
-	type: STREAM_TYPE;
-};
-
-export type SubscriptionMap = {
-	[subscriptionId: string]: Subscription;
-};
-
-export type StreamSubscription = {
-	type: STREAM_TYPE;
-	stream: MediaStream;
-	userId: string;
-};
-
-export type StreamsSubscriptionMap = {
-	[id: string]: StreamSubscription;
-};
 
 export type TileData = {
 	userId: string;

@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-only
  */
-import React, { ReactElement, useContext, useEffect, useMemo, useRef } from 'react';
+import React, { ReactElement, useContext, useMemo, useRef } from 'react';
 
 import styled from '@emotion/styled';
 import { Container, Text } from '@zextras/carbonio-design-system';
@@ -13,7 +13,7 @@ import useContainerDimensions from '../../../hooks/useContainerDimensions';
 import { getCentralTileData } from '../../../store/selectors/MeetingSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
-import { STREAM_TYPE, Subscription } from '../../../types/store/ActiveMeetingTypes';
+import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 import { calcScaleDivisor } from '../../../utils/styleUtils';
 import { RouterContext } from '../../contexts/routerContext';
 import { MeetingViewProps } from '../../views/MeetingSkeleton';
@@ -53,18 +53,10 @@ const FaceToFaceMode = ({ children }: MeetingViewProps): ReactElement => {
 	const centralTile = useStore((store) => getCentralTileData(store, meetingId!));
 
 	const localId = useStore(getUserId);
-	const setUpdateSubscription = useStore((store) => store.setUpdateSubscription);
 
 	const faceToFaceRef = useRef<null | HTMLDivElement>(null);
 
 	const faceToFaceDimensions = useContainerDimensions(faceToFaceRef);
-
-	useEffect(() => {
-		if (centralTile) {
-			const subscription: Subscription = { userId: centralTile.userId, type: centralTile.type };
-			setUpdateSubscription(meetingId!, [subscription]);
-		}
-	}, [centralTile, meetingId, setUpdateSubscription]);
 
 	const centralTileWidth = useMemo(() => {
 		const tileHeight = (faceToFaceDimensions.width / 16) * 9;

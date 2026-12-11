@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import React, { ReactElement, useContext, useEffect, useMemo, useRef } from 'react';
+import React, { ReactElement, useContext, useMemo, useRef } from 'react';
 
 import styled from '@emotion/styled';
 import { Button, Container, Tooltip } from '@zextras/carbonio-design-system';
@@ -13,7 +13,6 @@ import { useTranslation } from 'react-i18next';
 
 import useContainerDimensions from '../../../hooks/useContainerDimensions';
 import usePagination from '../../../hooks/usePagination';
-import useStore from '../../../store/Store';
 import { STREAM_TYPE, TileData } from '../../../types/store/ActiveMeetingTypes';
 import { RouterContext } from '../../contexts/routerContext';
 import Tile from '../tile/Tile';
@@ -55,8 +54,6 @@ const TilesBar = ({ carouselTiles, centralTile }: TilesBarProps): ReactElement =
 	const topLabel = t('tooltip.topOfList', 'Top of list');
 	const bottomLabel = t('tooltip.bottomOfList', 'Bottom of list');
 
-	const setUpdateSubscription = useStore((store) => store.setUpdateSubscription);
-
 	const tilesContainerRef = useRef<HTMLDivElement>(null);
 
 	const dimensions = useContainerDimensions(tilesContainerRef);
@@ -92,18 +89,6 @@ const TilesBar = ({ carouselTiles, centralTile }: TilesBarProps): ReactElement =
 			)),
 		[meetingId, tilesDataToRender]
 	);
-
-	// Subscribe tiles' stream
-	useEffect(() => {
-		if (tilesDataToRender.length > 0) {
-			const subscriptions = map(tilesDataToRender, (value) => ({
-				userId: value.userId,
-				type: value.type
-			}));
-			subscriptions.push({ userId: centralTile.userId, type: centralTile.type });
-			setUpdateSubscription(meetingId!, subscriptions);
-		}
-	}, [tilesDataToRender, centralTile, meetingId, setUpdateSubscription]);
 
 	return (
 		<TilesBarContainer mainAlignment="space-between">

@@ -27,17 +27,16 @@ const ScreenShareButton = (): ReactElement => {
 
 	const myUserId = useStore(getUserId);
 	const screenStatus = useStore((store) => getParticipantScreenStatus(store, meetingId, myUserId));
-	const screenOutConn = useStore((store) => store.activeMeeting?.screenOutConn);
+	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
 	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
 	const messageBrokerStatus = useStore(({ connections }) => connections.status.messageBroker);
 
 	const toggleScreenStream = useCallback(() => {
-		if (!screenStatus) {
-			screenOutConn?.startScreenShare();
-		} else {
-			screenOutConn?.stopScreenShare();
-		}
-	}, [screenOutConn, screenStatus]);
+		const toggle = screenStatus
+			? mediaSession?.stopScreenShare()
+			: mediaSession?.startScreenShare();
+		toggle?.catch((reason) => console.error(reason));
+	}, [mediaSession, screenStatus]);
 
 	const tooltipLabel = useMemo(() => {
 		if (!websocketNetworkStatus || !messageBrokerStatus) return disableButtonLabel;

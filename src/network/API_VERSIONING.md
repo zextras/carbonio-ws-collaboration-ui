@@ -2,6 +2,30 @@
 
 This document tracks internal changes related to API versioning, renamed events, and modified files.
 
+## Version 1.7.0
+
+### Changes
+
+- **Videoserver**: meeting media goes through LiveKit with `livekit-client`. The UI joins the LiveKit room after the meeting join is accepted and leaves it with the meeting; the hand-written WebRTC layer (`src/network/webRTC`) is gone
+- **API**: New `GET /meetings/${meetingId}/media/connection` returning `{ path, token }`; the LiveKit signalling URL is `wss://<current host><path>`
+- **API**: Removed `PUT /meetings/${meetingId}/media/answer`, `/media/subscribe`, `/media/quality`, `/audio/offer` and the `iceRestart` endpoints; `PUT /meetings/${meetingId}/media` no longer carries an `sdp`
+- **WebSocket**: Removed `MeetingAudioAnswered`, `MeetingSdpOffered`, `MeetingSdpAnswered`, `MeetingParticipantTalking`, `MeetingParticipantSubscribed`, `MeetingParticipantUplinkStatusChanged` and the `UplinkStatusUpdate` client message: tracks, talking state and connection quality come from LiveKit
+- **Attributes**: `videoSimulcastTiers` heights become the three VP8 simulcast layers published to LiveKit
+- Connection quality is no longer gated on the api version: LiveKit always provides it
+
+### Affected Files
+
+- 'src/network/apis/MeetingsApi.ts' on functions `joinMeeting`, `getMediaConnection` and `updateMediaOffer`
+- 'src/network/media/MeetingMediaSession.ts'
+- 'src/network/media/roomOptions.ts'
+- 'src/network/media/RemoteAudioPlayer.ts'
+- 'src/store/slices/MeetingMediaSlice.ts'
+- 'src/store/selectors/MeetingMediaSelectors.ts'
+- 'src/meetings/components/tile/Tile.tsx'
+- 'src/meetings/components/tile/ConnectionQualityIndicator.tsx'
+
+---
+
 ## Version 1.6.16
 
 ### Changes

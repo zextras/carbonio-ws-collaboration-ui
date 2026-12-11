@@ -32,11 +32,6 @@ export enum WsEventType {
 	MEETING_DELETED = 'MeetingDeleted',
 	MEETING_AUDIO_STREAM_CHANGED = 'MeetingAudioStreamChanged',
 	MEETING_MEDIA_STREAM_CHANGED = 'MeetingMediaStreamChanged',
-	MEETING_AUDIO_ANSWERED = 'MeetingAudioAnswered',
-	MEETING_SDP_OFFERED = 'MeetingSdpOffered',
-	MEETING_SDP_ANSWERED = 'MeetingSdpAnswered',
-	MEETING_PARTICIPANT_SUBSCRIBED = 'MeetingParticipantSubscribed',
-	MEETING_PARTICIPANT_TALKING = 'MeetingParticipantTalking',
 	MEETING_PARTICIPANT_CLASHED = 'MeetingParticipantClashed',
 	MEETING_WAITING_PARTICIPANT_JOINED = 'MeetingWaitingParticipantJoined',
 	MEETING_WAITING_PARTICIPANT_ACCEPTED = 'MeetingWaitingParticipantAccepted',
@@ -46,8 +41,7 @@ export enum WsEventType {
 	MEETING_RECORDING_STOPPED = 'MeetingRecordingStopped',
 	MEETING_PARTICIPANT_HAND_RAISED = 'MeetingParticipantHandRaised',
 	MEETING_PARTICIPANT_HAND_RAISED_LIST = 'MeetingParticipantHandRaisedList',
-	MEETING_DECLINED = 'MeetingDeclined',
-	MEETING_PARTICIPANT_UPLINK_STATUS_CHANGED = 'MeetingParticipantUplinkStatusChanged'
+	MEETING_DECLINED = 'MeetingDeclined'
 }
 
 export type WsEvent = WsGeneralEvent | WsConversationEvent | WsMeetingEvent;

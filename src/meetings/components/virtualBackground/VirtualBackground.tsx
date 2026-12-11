@@ -41,7 +41,7 @@ const VideoEl = styled.video`
 const VirtualBackground = ({ meetingId }: VirtualBackgroundProps): ReactElement => {
 	const canvasRefs = useRef<HTMLCanvasElement | null>(null);
 	const setBackgroundStream = useStore((store) => store.setBackgroundStream);
-	const videoOutConn = useStore((store) => store.activeMeeting?.videoOutConn);
+	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
 	const updatedStream = useStore(getUpdatedStream);
 	const removeBackgroundStream = useStore((store) => store.removeBackgroundStream);
 	const myVideoStream = useStore(getLocalStreamVideo);
@@ -103,9 +103,10 @@ const VirtualBackground = ({ meetingId }: VirtualBackgroundProps): ReactElement 
 				worker.postMessage({ type: 'start' });
 				if (canvasRefs?.current) {
 					const canvasStream = canvasRefs.current.captureStream();
-					videoOutConn?.updateLocalStreamTrack(canvasStream, true).then(() => {
-						setBackgroundStream(canvasStream);
-					});
+					mediaSession
+						?.setVideoProcessorOutput(canvasStream.getVideoTracks()[0])
+						.then(() => setBackgroundStream(canvasStream))
+						.catch((reason) => console.warn(reason));
 				}
 			});
 			handleMessageWorker();
@@ -118,7 +119,7 @@ const VirtualBackground = ({ meetingId }: VirtualBackgroundProps): ReactElement 
 		meetingId,
 		sendSelfieSegmentation,
 		setBackgroundStream,
-		videoOutConn,
+		mediaSession,
 		myVideoStream,
 		worker,
 		handleMessageWorker,
@@ -129,17 +130,14 @@ const VirtualBackground = ({ meetingId }: VirtualBackgroundProps): ReactElement 
 	useEffect(() => {
 		if (backgroundImageSelected === VirtualBackgroundType.NONE && updatedStream !== undefined) {
 			removeBackgroundStream();
-			if (myVideoStream) {
-				videoOutConn?.updateLocalStreamTrack(myVideoStream);
-			}
+			mediaSession?.setVideoProcessorOutput(undefined).catch((reason) => console.warn(reason));
 			worker.postMessage({ type: 'stop' });
 		}
 	}, [
 		meetingId,
 		removeBackgroundStream,
 		updatedStream,
-		videoOutConn,
-		myVideoStream,
+		mediaSession,
 		worker,
 		backgroundImageSelected
 	]);

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { meetingAudioAnsweredEventHandler } from './MeetingAudioAnsweredEventHandler';
 import { meetingAudioStreamChangedEventHandler } from './MeetingAudioStreamChangedEventHandler';
 import { meetingDeclinedEventHandler } from './MeetingDeclinedEventHandler';
 import { meetingJoinedEventHandler } from './MeetingJoinedEventHandler';
@@ -12,13 +11,8 @@ import { meetingLeftEventHandler } from './MeetingLeftEventHandler';
 import { meetingMediaStreamChangedEventHandler } from './MeetingMediaStreamChangedEventHandler';
 import { meetingParticipantClashedEventHandler } from './MeetingParticipantClashedEventHandler';
 import { meetingParticipantHandRaisedHandler } from './MeetingParticipantHandRaisedHandler';
-import { meetingParticipantSubscribedEventHandler } from './MeetingParticipantSubscribedEventHandler';
-import { meetingParticipantTalkingEventHandler } from './MeetingParticipantTalkingHandler';
-import { meetingParticipantUplinkStatusChangedEventHandler } from './MeetingParticipantUplinkStatusChangedEventHandler';
 import { meetingRecordingStartedEventHandler } from './MeetingRecordingStartedEventHandler';
 import { meetingRecordingStoppedEventHandler } from './MeetingRecordingStoppedEventHandler';
-import { meetingSDPAnsweredEventHandler } from './MeetingSDPAnsweredEventHandler';
-import { meetingSDPOfferedEventHandler } from './MeetingSDPOfferedEventHandler';
 import { meetingStartedEventHandler } from './MeetingStartedEventHandler';
 import { meetingStoppedEventHandler } from './MeetingStoppedEventHandler';
 import { meetingUserAcceptedEventHandler } from './MeetingUserAcceptedEventHandler';
@@ -75,26 +69,6 @@ export const wsMeetingEventsHandler = (event: WsEvent): void => {
 			meetingMediaStreamChangedEventHandler(event);
 			break;
 		}
-		case WsEventType.MEETING_AUDIO_ANSWERED: {
-			meetingAudioAnsweredEventHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_SDP_ANSWERED: {
-			meetingSDPAnsweredEventHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_SDP_OFFERED: {
-			meetingSDPOfferedEventHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_PARTICIPANT_SUBSCRIBED: {
-			meetingParticipantSubscribedEventHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_PARTICIPANT_TALKING: {
-			meetingParticipantTalkingEventHandler(event);
-			break;
-		}
 		case WsEventType.MEETING_PARTICIPANT_CLASHED: {
 			meetingParticipantClashedEventHandler(event);
 			break;
@@ -133,10 +107,6 @@ export const wsMeetingEventsHandler = (event: WsEvent): void => {
 		}
 		case WsEventType.MEETING_DECLINED: {
 			meetingDeclinedEventHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_PARTICIPANT_UPLINK_STATUS_CHANGED: {
-			meetingParticipantUplinkStatusChangedEventHandler(event);
 			break;
 		}
 		default: {

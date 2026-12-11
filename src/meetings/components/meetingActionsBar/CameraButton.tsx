@@ -20,13 +20,10 @@ import { useTranslation } from 'react-i18next';
 
 import { MultiActionButton } from './MultiActionButton';
 import useBrowserPermission from '../../../hooks/useMediaDevices';
-import { updateMediaOffer } from '../../../network';
 import { getSelectedVideoDeviceId } from '../../../store/selectors/ActiveMeetingSelectors';
 import { getParticipantVideoStatus } from '../../../store/selectors/MeetingSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
-import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
-import { getVideoStream } from '../../../utils/UserMediaManager';
 import { RouterContext } from '../../contexts/routerContext';
 
 type CamButtonProps = {
@@ -60,9 +57,7 @@ const CameraButton = ({
 
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
 	const selectedVideoDeviceId = useStore(getSelectedVideoDeviceId);
-	const videoOutConn = useStore((store) => store.activeMeeting?.videoOutConn);
-	const setSelectedDeviceId = useStore((store) => store.setSelectedDeviceId);
-	const setLocalStreams = useStore((store) => store.setLocalStreams);
+	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
 	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
 	const messageBrokerStatus = useStore(({ connections }) => connections.status.messageBroker);
 
@@ -76,18 +71,9 @@ const CameraButton = ({
 
 	const onClickVideoItem = useCallback(
 		(videoItem: MediaDeviceInfo) => {
-			if (videoStatus) {
-				getVideoStream(videoItem.deviceId).then((stream) => {
-					videoOutConn?.updateLocalStreamTrack(stream).then(() => {
-						setLocalStreams(STREAM_TYPE.VIDEO, stream);
-						setSelectedDeviceId(STREAM_TYPE.VIDEO, videoItem.deviceId);
-					});
-				});
-			} else {
-				setSelectedDeviceId(STREAM_TYPE.VIDEO, videoItem.deviceId);
-			}
+			mediaSession?.switchCamera(videoItem.deviceId).catch((reason) => console.error(reason));
 		},
-		[setLocalStreams, setSelectedDeviceId, videoOutConn, videoStatus]
+		[mediaSession]
 	);
 
 	const mediaVideoList: DropdownItem[] = useMemo(
@@ -111,19 +97,15 @@ const CameraButton = ({
 			setButtonStatus(false);
 			try {
 				if (videoStatus) {
-					await videoOutConn?.stopVideo();
-				} else if (videoOutConn?.peerConn) {
-					const stream = await getVideoStream(selectedVideoDeviceId);
-					await videoOutConn?.updateLocalStreamTrack(stream);
-					await updateMediaOffer(meetingId!, STREAM_TYPE.VIDEO, true);
+					await mediaSession?.stopVideo();
 				} else {
-					await videoOutConn?.startVideo(selectedVideoDeviceId);
+					await mediaSession?.startVideo(selectedVideoDeviceId);
 				}
 			} catch {
 				setButtonStatus(true);
 			}
 		},
-		[videoStatus, videoOutConn, selectedVideoDeviceId, meetingId]
+		[videoStatus, mediaSession, selectedVideoDeviceId]
 	);
 
 	const tooltipLabel = useMemo(() => {

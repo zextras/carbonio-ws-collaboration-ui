@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import React, { ReactElement, useRef, useMemo, useCallback, useEffect, useContext } from 'react';
+import React, { ReactElement, useRef, useMemo, useCallback, useContext } from 'react';
 
 import styled from '@emotion/styled';
 import { Button, Container, Tooltip } from '@zextras/carbonio-design-system';
@@ -16,7 +16,7 @@ import useContainerDimensions from '../../../hooks/useContainerDimensions';
 import useTilesOrder from '../../../hooks/useTilesOrder';
 import { getMeetingCarouselVisibility } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
-import { STREAM_TYPE, Subscription } from '../../../types/store/ActiveMeetingTypes';
+import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 import { calcScaleDivisor } from '../../../utils/styleUtils';
 import { RouterContext } from '../../contexts/routerContext';
 import { MeetingViewProps } from '../../views/MeetingSkeleton';
@@ -57,7 +57,6 @@ const CinemaMode = ({ children }: MeetingViewProps): ReactElement => {
 
 	const carouselIsVisible = useStore(getMeetingCarouselVisibility);
 	const setIsCarouselVisible = useStore((store) => store.setIsCarouseVisible);
-	const setUpdateSubscription = useStore((store) => store.setUpdateSubscription);
 
 	const [t] = useTranslation();
 	const collapseCarouselLabel = t(
@@ -87,13 +86,6 @@ const CinemaMode = ({ children }: MeetingViewProps): ReactElement => {
 	const toggleCarousel = useCallback(() => {
 		setIsCarouselVisible(!carouselIsVisible);
 	}, [carouselIsVisible, setIsCarouselVisible]);
-
-	useEffect(() => {
-		if (!carouselIsVisible) {
-			const subscription: Subscription = { userId: centralTile.userId, type: centralTile.type };
-			setUpdateSubscription(meetingId!, [subscription]);
-		}
-	}, [carouselIsVisible, centralTile, meetingId, setUpdateSubscription]);
 
 	return (
 		<Container orientation="horizontal">

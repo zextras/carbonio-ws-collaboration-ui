@@ -10,7 +10,6 @@ import {
 	MeetingLeftEvent,
 	MeetingLeftReason
 } from '../../../types/network/websocket/wsMeetingEvents';
-import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 import { isMeetingActive, isMyId } from '../eventHandlersUtilities';
 
 export const meetingLeftEventHandler = (event: MeetingLeftEvent): void => {
@@ -24,14 +23,6 @@ export const meetingLeftEventHandler = (event: MeetingLeftEvent): void => {
 		if (event.reason === MeetingLeftReason.KICKED && isMyId(event.userId)) {
 			sendCustomEvent({ name: EventName.MEETING_PARTICIPANT_KICKED, data: event });
 		}
-		// Update subscription manager
-		state.setDeleteSubscription(event.meetingId, event.userId, [
-			STREAM_TYPE.VIDEO,
-			STREAM_TYPE.SCREEN
-		]);
-
-		// if user is talking, delete his id from the isTalking array
-		state.setTalkingUser(event.userId, false);
 		state.setUserWithHandRaised(event.userId, false);
 	}
 };

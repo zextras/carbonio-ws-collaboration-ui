@@ -17,11 +17,6 @@ export type WsMeetingEvent =
 	| MeetingDeletedEvent
 	| MeetingAudioStreamChangedEvent
 	| MeetingMediaStreamChangedEvent
-	| MeetingAudioAnsweredEvent
-	| MeetingSDPOfferedEvent
-	| MeetingSDPAnsweredEvent
-	| MeetingParticipantSubscribedEvent
-	| MeetingParticipantTalkingEvent
 	| MeetingParticipantClashedEvent
 	| MeetingWaitingParticipantJoinedEvent
 	| MeetingUserAcceptedEvent
@@ -30,8 +25,7 @@ export type WsMeetingEvent =
 	| MeetingRecordingStartedEvent
 	| MeetingRecordingStoppedEvent
 	| MeetingParticipantHandRaisedEvent
-	| MeetingParticipantHandRaisedListEvent
-	| MeetingParticipantUplinkStatusChangedEvent;
+	| MeetingParticipantHandRaisedListEvent;
 
 type BasicMeetingEvent = {
 	sentDate: string;
@@ -87,38 +81,6 @@ export type MeetingMediaStreamChangedEvent = BasicMeetingEvent & {
 	active: boolean;
 };
 
-export type MeetingAudioAnsweredEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_AUDIO_ANSWERED;
-	userId: string;
-	sdp: string;
-};
-
-export type MeetingSDPOfferedEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_SDP_OFFERED;
-	userId: string;
-	sdp: string;
-	mediaType: STREAM_TYPE.VIDEO | STREAM_TYPE.SCREEN;
-};
-
-export type MeetingSDPAnsweredEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_SDP_ANSWERED;
-	userId: string;
-	sdp: string;
-	mediaType: STREAM_TYPE.VIDEO | STREAM_TYPE.SCREEN;
-};
-
-export type MeetingParticipantSubscribedEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_PARTICIPANT_SUBSCRIBED;
-	userId: string;
-	streams: { userId: string; type: STREAM_TYPE; mid: string }[];
-};
-
-export type MeetingParticipantTalkingEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_PARTICIPANT_TALKING;
-	userId: string;
-	isTalking: boolean;
-};
-
 export type MeetingParticipantClashedEvent = BasicMeetingEvent & {
 	type: WsEventType.MEETING_PARTICIPANT_CLASHED;
 };
@@ -168,13 +130,4 @@ export type MeetingParticipantHandRaisedListEvent = BasicMeetingEvent & {
 export type MeetingDeclinedEvent = BasicMeetingEvent & {
 	type: WsEventType.MEETING_DECLINED;
 	userId: string;
-};
-
-export type MeetingParticipantUplinkStatusChangedEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_PARTICIPANT_UPLINK_STATUS_CHANGED;
-	userId: string;
-	networkScore: number | null;
-	changedAt: number;
-	maxUplinkTier?: number | null;
-	maxHardwareTier?: number | null;
 };

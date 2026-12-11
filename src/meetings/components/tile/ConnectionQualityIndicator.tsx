@@ -10,30 +10,13 @@ import { Container, Icon, Tooltip, useTheme } from '@zextras/carbonio-design-sys
 import { useTranslation } from 'react-i18next';
 
 import {
-	ConnectionQuality,
-	isConnectionQualitySupported,
-	isUnstableQuality
-} from '../../../network/webRTC/connectionQualityScore';
-import { getParticipantNetworkQuality } from '../../../store/selectors/MeetingSelectors';
+	getConnectionQualityLevel,
+	isUnstableLevel
+} from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import { getUserName } from '../../../store/selectors/UsersSelectors';
 import useStore from '../../../store/Store';
-
-type IndicatorLevel = 'good' | 'fair' | 'poor' | 'lost';
-
-const toIndicatorLevel = (quality: ConnectionQuality): IndicatorLevel => {
-	switch (quality) {
-		case 'optimal':
-		case 'high':
-			return 'good';
-		case 'medium':
-			return 'fair';
-		case 'lost':
-			return 'lost';
-		default:
-			return 'poor';
-	}
-};
+import { ConnectionQualityLevel } from '../../../types/store/MeetingMediaTypes';
 
 // Paths of the design system Wifi icon, split per arc (innermost first) so each arc can be colored
 const WIFI_ARCS = [
@@ -42,8 +25,15 @@ const WIFI_ARCS = [
 	'M21.72 7.93a14 14 0 0 0-19.44 0 1 1 0 0 0 1.38 1.44 12 12 0 0 1 16.68 0 1 1 0 0 0 .69.28 1 1 0 0 0 .72-.31 1 1 0 0 0-.03-1.41'
 ] as const;
 
-const LEVEL_ARCS: Record<Exclude<IndicatorLevel, 'lost'>, number> = { good: 3, fair: 2, poor: 1 };
-const LEVEL_COLOR: Record<Exclude<IndicatorLevel, 'lost'>, 'success' | 'warning' | 'error'> = {
+const LEVEL_ARCS: Record<Exclude<ConnectionQualityLevel, 'lost'>, number> = {
+	good: 3,
+	fair: 2,
+	poor: 1
+};
+const LEVEL_COLOR: Record<
+	Exclude<ConnectionQualityLevel, 'lost'>,
+	'success' | 'warning' | 'error'
+> = {
 	good: 'success',
 	fair: 'warning',
 	poor: 'error'
@@ -53,7 +43,7 @@ const BadgeContainer = styled(Container)`
 	border-radius: 0.25rem;
 `;
 
-const WifiLevelIcon: FC<{ level: Exclude<IndicatorLevel, 'lost'>; size: string }> = ({
+const WifiLevelIcon: FC<{ level: Exclude<ConnectionQualityLevel, 'lost'>; size: string }> = ({
 	level,
 	size
 }) => {
@@ -81,18 +71,15 @@ const ConnectionQualityIndicator: FC<{
 	userId?: string;
 }> = ({ meetingId, userId }) => {
 	const [t] = useTranslation();
-	const quality = useStore((store) => getParticipantNetworkQuality(store, meetingId, userId));
+	const level = useStore((store) => getConnectionQualityLevel(store, meetingId, userId));
 	const isOwn = useStore((store) => userId != null && userId === getUserId(store));
 	const userName = useStore((store) => getUserName(store, userId ?? ''));
-	const isSupported = useStore((store) => isConnectionQualitySupported(store.session.apiVersion));
 
 	// Own indicator is always visible, a remote one only while that participant's link is unstable
-	if (!isSupported || !quality) return null;
-	if (!isOwn && !isUnstableQuality(quality)) return null;
+	if (!level) return null;
+	if (!isOwn && !isUnstableLevel(level)) return null;
 
-	const level = toIndicatorLevel(quality);
-
-	const ownLabels: Record<IndicatorLevel, string> = {
+	const ownLabels: Record<ConnectionQualityLevel, string> = {
 		good: t('meeting.connectionQuality.stable', 'Your connection is stable'),
 		fair: t('meeting.connectionQuality.bitUnstable', 'Your connection is a bit unstable'),
 		poor: t('meeting.connectionQuality.unstable', 'Your connection is unstable'),
@@ -115,6 +102,8 @@ const ConnectionQualityIndicator: FC<{
 				width={isOwn ? '2.25rem' : '2rem'}
 				height={isOwn ? '2.25rem' : '2rem'}
 				data-testid="connection_quality_indicator"
+				data-level={level}
+				data-user-id={userId}
 			>
 				{level === 'lost' ? (
 					<Icon icon="WifiOff" color="gray1" size={isOwn ? 'large' : 'medium'} />

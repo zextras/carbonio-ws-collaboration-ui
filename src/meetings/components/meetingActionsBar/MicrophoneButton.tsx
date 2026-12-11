@@ -16,7 +16,7 @@ import React, {
 } from 'react';
 
 import { Tooltip } from '@zextras/carbonio-design-system';
-import { first, map } from 'lodash';
+import { map } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
 import { MultiActionButton } from './MultiActionButton';
@@ -26,8 +26,6 @@ import { getSelectedAudioDeviceId } from '../../../store/selectors/ActiveMeeting
 import { getParticipantAudioStatus } from '../../../store/selectors/MeetingSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
-import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
-import { getAudioStream } from '../../../utils/UserMediaManager';
 import { RouterContext } from '../../contexts/routerContext';
 
 type MicButtonProps = {
@@ -59,8 +57,7 @@ const MicrophoneButton = ({
 	const myUserId = useStore(getUserId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
 	const selectedAudioDeviceId = useStore(getSelectedAudioDeviceId);
-	const setSelectedDeviceId = useStore((store) => store.setSelectedDeviceId);
-	const bidirectionalAudioConn = useStore((store) => store.activeMeeting?.bidirectionalAudioConn);
+	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
 	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
 	const messageBrokerStatus = useStore(({ connections }) => connections.status.messageBroker);
 
@@ -74,20 +71,9 @@ const MicrophoneButton = ({
 
 	const onClickAudioItem = useCallback(
 		(audioItem: MediaDeviceInfo) => {
-			getAudioStream(audioItem.deviceId)
-				.then((stream) => {
-					const track = first(stream.getAudioTracks());
-					// Disable the track before attaching it to the sender
-					// so that no audio frame can leak while muted
-					if (!audioStatus && track) {
-						track.enabled = false;
-					}
-					setSelectedDeviceId(STREAM_TYPE.AUDIO, audioItem.deviceId);
-					return bidirectionalAudioConn?.updateLocalStreamTrack(stream);
-				})
-				.catch((reason) => console.error(reason));
+			mediaSession?.switchMicrophone(audioItem.deviceId).catch((reason) => console.error(reason));
 		},
-		[audioStatus, bidirectionalAudioConn, setSelectedDeviceId]
+		[mediaSession]
 	);
 
 	const mediaAudioList = useMemo(
@@ -108,24 +94,24 @@ const MicrophoneButton = ({
 			setButtonStatus(false);
 			try {
 				if (!audioStatus) {
-					await bidirectionalAudioConn?.unmuteAudioTrack(selectedAudioDeviceId);
+					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
 					await updateAudioStreamStatus(meetingId!, !audioStatus);
 				} else {
-					bidirectionalAudioConn?.muteAudioTrack();
+					mediaSession?.muteMicrophone();
 					await updateAudioStreamStatus(meetingId!, !audioStatus);
 				}
 			} catch {
 				// Roll back the local track state to keep it consistent
 				// with the server-side status that failed to update
 				if (audioStatus) {
-					bidirectionalAudioConn?.unmuteAudioTrack(selectedAudioDeviceId).catch(() => undefined);
+					mediaSession?.unmuteMicrophone(selectedAudioDeviceId).catch(() => undefined);
 				} else {
-					bidirectionalAudioConn?.muteAudioTrack();
+					mediaSession?.muteMicrophone();
 				}
 				setButtonStatus(true);
 			}
 		},
-		[audioStatus, bidirectionalAudioConn, meetingId, selectedAudioDeviceId]
+		[audioStatus, mediaSession, meetingId, selectedAudioDeviceId]
 	);
 
 	const tooltipLabel = useMemo(() => {

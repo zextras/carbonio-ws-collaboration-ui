@@ -11,18 +11,17 @@ import useStore from '../../store/Store';
 import {
 	CreateMeetingData,
 	JoinSettings,
+	MediaConnection,
 	MeetingBe,
 	MeetingType
 } from '../../types/network/models/meetingBeTypes';
-import { STREAM_TYPE, Subscription } from '../../types/store/ActiveMeetingTypes';
+import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import { RoomType } from '../../types/store/RoomTypes';
 import { UserType } from '../../types/store/UserTypes';
 import { BrowserUtils } from '../../utils/BrowserUtils';
 import { dateToTimestamp, formatDate } from '../../utils/dateUtils';
 import { fetchAPI, RequestType } from '../../utils/FetchUtils';
 import { deleteRoomMember } from '../index';
-import { PeerConnConfig } from '../webRTC/PeerConnConfig';
-import { fetchTurnIceServers } from '../webRTC/TurnCredentials';
 
 export const listMeetings = (): Promise<MeetingBe[]> =>
 	fetchAPI<MeetingBe[]>(`meetings`, RequestType.GET).then((resp) => {
@@ -69,33 +68,31 @@ export const joinMeeting = (
 		settings
 	).then((resp) => {
 		if (resp.status === 'ACCEPTED') {
-			return fetchTurnIceServers(meetingId).then((turnServers) => {
-				PeerConnConfig.setTurnServers(turnServers);
-				useStore
-					.getState()
-					.meetingConnection(
-						meetingId,
-						{ enabled: settings.audioStreamEnabled, deviceId: devicesId.audioDevice },
-						{ enabled: settings.videoStreamEnabled, deviceId: devicesId.videoDevice }
+			useStore
+				.getState()
+				.meetingConnection(
+					meetingId,
+					{ enabled: settings.audioStreamEnabled, deviceId: devicesId.audioDevice },
+					{ enabled: settings.videoStreamEnabled, deviceId: devicesId.videoDevice }
+				);
+			useStore.getState().activeMeeting?.mediaSession.connect();
+			return getMeetingByMeetingId(meetingId).then((meeting) => {
+				if (meeting.meetingType === MeetingType.SCHEDULED) {
+					const room = find(useStore.getState().rooms, (room) => room.meetingId === meetingId);
+					const iAmOwner = find(
+						room?.members,
+						(member) => member.userId === useStore.getState().session.id && member.owner
 					);
-				return getMeetingByMeetingId(meetingId).then((meeting) => {
-					if (meeting.meetingType === MeetingType.SCHEDULED) {
-						const room = find(useStore.getState().rooms, (room) => room.meetingId === meetingId);
-						const iAmOwner = find(
-							room?.members,
-							(member) => member.userId === useStore.getState().session.id && member.owner
-						);
-						if (iAmOwner) getWaitingList(meetingId);
-					}
-					chain(meeting.participants)
-						.filter((p) => p.handRaisedAt !== undefined)
-						.sortBy((p) => dateToTimestamp(new Date(p.handRaisedAt ?? new Date())))
-						.each((participant) => {
-							useStore.getState().setUserWithHandRaised(participant.userId, true);
-						})
-						.value();
-					return resp;
-				});
+					if (iAmOwner) getWaitingList(meetingId);
+				}
+				chain(meeting.participants)
+					.filter((p) => p.handRaisedAt !== undefined)
+					.sortBy((p) => dateToTimestamp(new Date(p.handRaisedAt ?? new Date())))
+					.each((participant) => {
+						useStore.getState().setUserWithHandRaised(participant.userId, true);
+					})
+					.value();
+				return resp;
 			});
 		}
 		return resp;
@@ -160,9 +157,6 @@ export const deleteMeeting = (meetingId: string): Promise<Response> =>
 		return resp;
 	});
 
-export const createAudioOffer = (meetingId: string, sdpOffer: string): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/audio/offer`, RequestType.PUT, { sdp: sdpOffer });
-
 export const updateAudioStreamStatus = (
 	meetingId: string,
 	enabled: boolean,
@@ -176,23 +170,11 @@ export const kickParticipant = (meetingId: string, userId: string): Promise<Resp
 export const updateMediaOffer = (
 	meetingId: string,
 	type: STREAM_TYPE,
-	enabled: boolean,
-	sdp?: string
-): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/media`, RequestType.PUT, { type, enabled, sdp });
+	enabled: boolean
+): Promise<Response> => fetchAPI(`meetings/${meetingId}/media`, RequestType.PUT, { type, enabled });
 
-export const subscribeToMedia = (
-	meetingId: string,
-	subscription: Subscription[],
-	unsubscription: Subscription[]
-): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/media/subscribe`, RequestType.PUT, {
-		subscribe: subscription,
-		unsubscribe: unsubscription
-	});
-
-export const createMediaAnswer = (meetingId: string, sdpAnswer: string): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/media/answer`, RequestType.PUT, { sdp: sdpAnswer });
+export const getMediaConnection = (meetingId: string): Promise<MediaConnection> =>
+	fetchAPI<MediaConnection>(`meetings/${meetingId}/media/connection`, RequestType.GET);
 
 export const getScheduledMeetingName = (meetingId: string): Promise<{ name: string }> =>
 	fetchAPI(`public/meetings/${meetingId}`, RequestType.GET);
@@ -286,29 +268,3 @@ export const getLoginConfig = (): Promise<LoginV3ConfigResponse> =>
 		})
 		.then((resp) => resp.json())
 		.catch((err: Error) => console.error(err));
-
-export const requestVideoQuality = (
-	meetingId: string,
-	userId: string,
-	mid: string,
-	substream: 0 | 1 | 2,
-	temporal?: 0 | 1 | 2
-): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/media/quality`, RequestType.PUT, {
-		userId,
-		type: STREAM_TYPE.VIDEO,
-		mid,
-		substream,
-		temporal
-	});
-
-export const audioIceRestart = (meetingId: string, sdp: string): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/audio/iceRestart`, RequestType.PUT, { sdp });
-
-export const videoIceRestart = (meetingId: string, sdp?: string): Promise<Response> => {
-	const body = { ...(sdp && { sdp }) };
-	return fetchAPI(`meetings/${meetingId}/video/iceRestart`, RequestType.PUT, body);
-};
-
-export const screenIceRestart = (meetingId: string, sdp: string): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/screen/iceRestart`, RequestType.PUT, { sdp });

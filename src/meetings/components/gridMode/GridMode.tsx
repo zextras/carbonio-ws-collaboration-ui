@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import React, { ReactElement, useContext, useEffect, useMemo, useRef } from 'react';
+import React, { ReactElement, useContext, useMemo, useRef } from 'react';
 
 import styled from '@emotion/styled';
 import { Button, Container, Tooltip } from '@zextras/carbonio-design-system';
-import { map, size } from 'lodash';
+import { size } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
 import useContainerDimensions from '../../../hooks/useContainerDimensions';
@@ -71,7 +71,6 @@ const GridMode = ({ children }: MeetingViewProps): ReactElement => {
 	const tilesData = useTiles(meetingId!);
 
 	const numberOfTiles = useStore((store) => getNumberOfTiles(store, meetingId!));
-	const setUpdateSubscription = useStore((store) => store.setUpdateSubscription);
 
 	const { tileWidth, rows, columns, numberOfPages } = useMemo(() => {
 		// Calculate a full density grid
@@ -135,16 +134,6 @@ const GridMode = ({ children }: MeetingViewProps): ReactElement => {
 		}
 		return rowsArray;
 	}, [rows, columns, tilesToRender, tileWidth, meetingId]);
-
-	useEffect(() => {
-		if (tilesToRender.length > 0) {
-			const subscriptions = map(tilesToRender, (value) => ({
-				userId: value.userId,
-				type: value.type
-			}));
-			setUpdateSubscription(meetingId!, subscriptions);
-		}
-	}, [meetingId, setUpdateSubscription, tilesToRender]);
 
 	return (
 		<GridContainer data-testid="gridModeView" mainAlignment="space-between" ref={gridContainerRef}>

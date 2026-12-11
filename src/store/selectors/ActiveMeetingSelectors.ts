@@ -11,7 +11,6 @@ import {
 	MeetingAccordionType,
 	MeetingChatVisibility,
 	MeetingViewType,
-	STREAM_TYPE,
 	TileData,
 	VirtualBackgroundType
 } from '../../types/store/ActiveMeetingTypes';
@@ -55,31 +54,6 @@ export const getSelectedAudioDeviceId = (store: RootStore): string | undefined =
 export const getSelectedVideoDeviceId = (store: RootStore): string | undefined =>
 	store.activeMeeting?.localStreams?.selectedVideoDeviceId;
 
-export const getStream = (
-	store: RootStore,
-	meetingId: string,
-	userId: string,
-	streamType: STREAM_TYPE
-): MediaStream | undefined => {
-	if (userId === store.session.id) {
-		if (
-			store.activeMeeting?.meetingId === meetingId &&
-			store.activeMeeting?.virtualBackground.backgroundImage !== VirtualBackgroundType.NONE &&
-			streamType !== STREAM_TYPE.SCREEN
-		) {
-			return store.activeMeeting.virtualBackground.updatedStream;
-		}
-		if (streamType === STREAM_TYPE.VIDEO) {
-			return store.activeMeeting?.localStreams?.video;
-		}
-		if (streamType === STREAM_TYPE.SCREEN) {
-			return store.activeMeeting?.localStreams?.screen;
-		}
-	}
-	const subscriptionId = `${userId}-${streamType}`;
-	return store.activeMeeting?.subscription[subscriptionId]?.stream;
-};
-
 export const getLocalStreamVideo = (store: RootStore): MediaStream | undefined =>
 	store.activeMeeting?.localStreams?.video;
 
@@ -88,22 +62,6 @@ export const getMeetingCarouselVisibility = (store: RootStore): boolean =>
 
 export const getPinnedTile = (store: RootStore): TileData | undefined =>
 	store.activeMeeting?.pinnedTile;
-
-const FALLBACK_ARRAY: string[] = [];
-
-export const getTalkingList = (store: RootStore): string[] =>
-	store.activeMeeting?.talkingUsers || FALLBACK_ARRAY;
-
-export const getNameOfFirstTalkingUser = (store: RootStore): string | undefined => {
-	const id = store.activeMeeting?.talkingUsers ? store.activeMeeting?.talkingUsers[0] : undefined;
-	if (id) {
-		return store.users[id]?.name || store.users[id]?.email || '';
-	}
-	return undefined;
-};
-
-export const getUserIsTalking = (store: RootStore, userId: string): boolean =>
-	find(store.activeMeeting?.talkingUsers, (user) => user === userId) !== undefined;
 
 export const getBackgroundImage = (store: RootStore): VirtualBackgroundType =>
 	store.activeMeeting?.virtualBackground.backgroundImage ?? VirtualBackgroundType.NONE;

@@ -16,14 +16,13 @@ import React, {
 import { Button, Container } from '@zextras/carbonio-design-system';
 
 import useRouting from '../../../hooks/useRouting';
-import { leaveMeeting, updateAudioStreamStatus, updateMediaOffer } from '../../../network';
+import { leaveMeeting, updateAudioStreamStatus } from '../../../network';
 import {
 	getParticipantAudioStatus,
 	getParticipantVideoStatus
 } from '../../../store/selectors/MeetingSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
-import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 import { getFrontCameraStream } from '../../../utils/UserMediaManager';
 import { PAGE_INFO_TYPE } from '../../contexts/routerContext';
 import { MobileMeetingView } from '../../views/mobile/MeetingSkeletonMobile';
@@ -40,8 +39,7 @@ const MobileActionBar = ({ meetingId, view, setView }: MobileActionBarProps): Re
 	const myUserId = useStore(getUserId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
-	const bidirectionalAudioConn = useStore((store) => store.activeMeeting?.bidirectionalAudioConn);
-	const videoOutConn = useStore((store) => store.activeMeeting?.videoOutConn);
+	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
 
 	const [audioButtonStatus, setAudioButtonStatus] = useState<boolean>(true);
 	const [videoButtonStatus, setVideoButtonStatus] = useState<boolean>(true);
@@ -58,40 +56,36 @@ const MobileActionBar = ({ meetingId, view, setView }: MobileActionBarProps): Re
 		setAudioButtonStatus(false);
 		try {
 			if (!audioStatus) {
-				await bidirectionalAudioConn?.unmuteAudioTrack();
+				await mediaSession?.unmuteMicrophone();
 				await updateAudioStreamStatus(meetingId, !audioStatus);
 			} else {
-				bidirectionalAudioConn?.muteAudioTrack();
+				mediaSession?.muteMicrophone();
 				await updateAudioStreamStatus(meetingId, !audioStatus);
 			}
 		} catch {
 			// Roll back the local track state to keep it consistent
 			// with the server-side status that failed to update
 			if (audioStatus) {
-				bidirectionalAudioConn?.unmuteAudioTrack().catch(() => undefined);
+				mediaSession?.unmuteMicrophone().catch(() => undefined);
 			} else {
-				bidirectionalAudioConn?.muteAudioTrack();
+				mediaSession?.muteMicrophone();
 			}
 			setAudioButtonStatus(true);
 		}
-	}, [audioStatus, bidirectionalAudioConn, meetingId]);
+	}, [audioStatus, mediaSession, meetingId]);
 
 	const toggleVideoStream = useCallback(async () => {
 		setVideoButtonStatus(false);
 		try {
 			if (videoStatus) {
-				await videoOutConn?.stopVideo();
-			} else if (videoOutConn?.peerConn) {
-				const stream = await getFrontCameraStream();
-				await videoOutConn?.updateLocalStreamTrack(stream);
-				await updateMediaOffer(meetingId, STREAM_TYPE.VIDEO, true);
+				await mediaSession?.stopVideo();
 			} else {
-				await videoOutConn?.startVideo();
+				await mediaSession?.startVideo(undefined, getFrontCameraStream);
 			}
 		} catch {
 			setVideoButtonStatus(true);
 		}
-	}, [videoStatus, videoOutConn, meetingId]);
+	}, [videoStatus, mediaSession]);
 
 	const leaveMeetingAction = useCallback(
 		() => leaveMeeting(meetingId).then(() => goToInfoPage(PAGE_INFO_TYPE.MEETING_ENDED)),
