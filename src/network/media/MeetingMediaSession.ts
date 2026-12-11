@@ -269,6 +269,9 @@ export default class MeetingMediaSession {
 			const previousMediaStreamTrack = previous.mediaStreamTrack;
 			await previous.replaceTrack(mediaStreamTrack, true);
 			previousMediaStreamTrack.stop();
+			if (previous.isMuted !== this.micMuted) {
+				await (this.micMuted ? previous.mute() : previous.unmute());
+			}
 			return;
 		}
 		previous?.stop();

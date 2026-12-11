@@ -393,6 +393,7 @@ describe('MeetingMediaSession', () => {
 			await created.unmuteMicrophone('mic2');
 			expect(getAudioStream).toHaveBeenCalledWith('mic2');
 			expect(microphone?.replaceTrack).toHaveBeenCalled();
+			expect(microphone?.isMuted).toBe(false);
 		});
 
 		test('a remote mute of the own microphone keeps a new microphone muted', async () => {
