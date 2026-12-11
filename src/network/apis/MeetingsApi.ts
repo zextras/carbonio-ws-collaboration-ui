@@ -120,7 +120,14 @@ export const enterMeeting = (
 	);
 };
 
-export const leaveMeeting = (meetingId: string): Promise<Response> => {
+const closeMeetingMedia = (meetingId: string): Promise<void> => {
+	const { activeMeeting } = useStore.getState();
+	return activeMeeting && activeMeeting.meetingId === meetingId
+		? activeMeeting.mediaSession.close()
+		: Promise.resolve();
+};
+
+const sendLeaveMeeting = (meetingId: string): Promise<Response> => {
 	const room = find(useStore.getState().rooms, (room) => room.meetingId === meetingId);
 	const iAmNotOwner = find(
 		room?.members,
@@ -143,6 +150,14 @@ export const leaveMeeting = (meetingId: string): Promise<Response> => {
 			if (isExternal) BrowserUtils.clearAuthCookies();
 			return err;
 		});
+};
+
+export const leaveMeeting = (meetingId: string): Promise<Response> =>
+	closeMeetingMedia(meetingId).then(() => sendLeaveMeeting(meetingId));
+
+export const leaveMeetingOnPageLeave = (meetingId: string): Promise<Response> => {
+	closeMeetingMedia(meetingId);
+	return sendLeaveMeeting(meetingId);
 };
 
 export const stopMeeting = (meetingId: string): Promise<Response> =>

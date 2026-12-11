@@ -10,7 +10,7 @@ import styled from '@emotion/styled';
 import { Container } from '@zextras/carbonio-design-system';
 
 import useGeneralMeetingControls from '../../../hooks/useGeneralMeetingControls';
-import { leaveMeeting } from '../../../network';
+import { leaveMeetingOnPageLeave } from '../../../network';
 import useStore from '../../../store/Store';
 import { UserType } from '../../../types/store/UserTypes';
 import { BrowserUtils } from '../../../utils/BrowserUtils';
@@ -41,7 +41,7 @@ const MeetingSkeletonMobile = (): ReactElement => {
 
 	const leaveMeetingAction = useCallback(() => {
 		const isLoggedUserExternal = useStore.getState().session.userType === UserType.GUEST;
-		leaveMeeting(meetingId!);
+		leaveMeetingOnPageLeave(meetingId!);
 		if (isLoggedUserExternal) {
 			BrowserUtils.clearAuthCookies();
 		}
