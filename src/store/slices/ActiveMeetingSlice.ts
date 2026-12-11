@@ -73,7 +73,7 @@ export const useActiveMeetingSlice: StateCreator<
 	},
 	meetingDisconnection: (meetingId: string): void => {
 		const { activeMeeting } = get();
-		if (activeMeeting?.meetingId !== meetingId) return;
+		if (!activeMeeting || activeMeeting.meetingId !== meetingId) return;
 		activeMeeting.mediaSession.dispose();
 		set(
 			produce((draft: RootStore) => {
