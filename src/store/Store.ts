@@ -12,6 +12,7 @@ import { useActiveMeetingSlice } from './slices/ActiveMeetingSlice';
 import { useChatsRegistryStoreSlice } from './slices/ChatsRegistryStoreSlice';
 import { useConnectionsStoreSlice } from './slices/ConnectionStoreSlice';
 import { useMediaGalleryStoreSlice } from './slices/MediaGalleryStoreSlice';
+import { useMeetingMediaSlice } from './slices/MeetingMediaSlice';
 import { useMeetingsStoreSlice } from './slices/MeetingsStoreSlice';
 import { usePreviewNavigationStoreSlice } from './slices/PreviewNavigationStoreSlice';
 import { useRoomsStoreSlice } from './slices/RoomsStoreSlice';
@@ -46,6 +47,7 @@ const useStore = create<RootStore>()(
 				...useConnectionsStoreSlice(set, get, api),
 				...useMeetingsStoreSlice(set, get, api),
 				...useActiveMeetingSlice(set, get, api),
+				...useMeetingMediaSlice(set, get, api),
 				...useMediaGalleryStoreSlice(set, get, api),
 				...usePreviewNavigationStoreSlice(set, get, api)
 			}),

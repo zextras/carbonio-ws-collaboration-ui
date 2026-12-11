@@ -55,6 +55,11 @@ export type JoinSettings = {
 	videoStreamEnabled: boolean;
 };
 
+export type MediaConnection = {
+	path: string;
+	token: string;
+};
+
 export type StreamInfo = {
 	userId: string;
 	type: STREAM_TYPE;

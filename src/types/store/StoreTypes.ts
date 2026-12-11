@@ -9,6 +9,7 @@ import { ActiveMeetingSlice } from './ActiveMeetingTypes';
 import { ChatsRegistryStoreSlice } from './ChatsRegistryTypes';
 import { ConnectionsStoreSlice } from './ConnectionsTypes';
 import { MediaGalleryStoreSlice } from './MediaGalleryTypes';
+import { MeetingMediaSlice } from './MeetingMediaTypes';
 import { MeetingsSlice } from './MeetingTypes';
 import { PreviewNavigationStoreSlice } from './PreviewNavigationTypes';
 import { RoomsStoreSlice } from './RoomTypes';
@@ -23,5 +24,6 @@ export type RootStore = UsersStoreSlice &
 	ConnectionsStoreSlice &
 	MeetingsSlice &
 	ActiveMeetingSlice &
+	MeetingMediaSlice &
 	MediaGalleryStoreSlice &
 	PreviewNavigationStoreSlice;

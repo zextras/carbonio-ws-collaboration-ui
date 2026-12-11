@@ -15,7 +15,7 @@ interface TurnCredentialsResponse {
 
 /**
  * Fetches ephemeral TURN credentials from the meetings service.
- * Returns an RTCIceServer array for use in PeerConnConfig.
+ * Returns an RTCIceServer array for the LiveKit room rtcConfig.
  * Returns empty array if TURN is not configured (204) or on error.
  *
  * @param meetingId - The meeting ID to fetch TURN credentials for.

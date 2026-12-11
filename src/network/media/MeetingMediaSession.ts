@@ -1,0 +1,586 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Zextras <https://www.zextras.com>
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import {
+	ConnectionQuality,
+	ConnectionState,
+	DisconnectReason,
+	LocalAudioTrack,
+	LocalTrack,
+	LocalVideoTrack,
+	Participant,
+	RemoteParticipant,
+	RemoteTrack,
+	RemoteTrackPublication,
+	Room,
+	RoomEvent,
+	Track,
+	TrackPublication,
+	TrackPublishOptions
+} from 'livekit-client';
+import { first } from 'lodash';
+
+import RemoteAudioPlayer from './RemoteAudioPlayer';
+import { buildRoomOptions } from './roomOptions';
+import { fetchTurnIceServers } from './TurnCredentials';
+import useStore from '../../store/Store';
+import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
+import { MediaConnectionState } from '../../types/store/MeetingMediaTypes';
+import { getAudioStream, getScreenStream, getVideoStream } from '../../utils/UserMediaManager';
+import { getMediaConnection, updateAudioStreamStatus, updateMediaOffer } from '../apis/MeetingsApi';
+
+export type InitialMediaSettings = {
+	enabled: boolean;
+	deviceId?: string;
+};
+
+export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
+
+const FINAL_DISCONNECT_REASONS: ReadonlyArray<DisconnectReason> = [
+	DisconnectReason.CLIENT_INITIATED,
+	DisconnectReason.DUPLICATE_IDENTITY,
+	DisconnectReason.PARTICIPANT_REMOVED,
+	DisconnectReason.ROOM_DELETED
+];
+
+const MICROPHONE_OPTIONS: TrackPublishOptions = { source: Track.Source.Microphone };
+
+const CAMERA_OPTIONS: TrackPublishOptions = { source: Track.Source.Camera };
+
+const SCREEN_SHARE_OPTIONS: TrackPublishOptions = {
+	source: Track.Source.ScreenShare,
+	simulcast: false
+};
+
+const streamTypeOf = (source: Track.Source): STREAM_TYPE | undefined => {
+	switch (source) {
+		case Track.Source.Camera:
+			return STREAM_TYPE.VIDEO;
+		case Track.Source.ScreenShare:
+			return STREAM_TYPE.SCREEN;
+		case Track.Source.Microphone:
+			return STREAM_TYPE.AUDIO;
+		default:
+			return undefined;
+	}
+};
+
+const firstTrack = (stream: MediaStream, kind: 'audio' | 'video'): MediaStreamTrack => {
+	const track = first(kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks());
+	if (!track) throw new Error(`Missing ${kind} track`);
+	return track;
+};
+
+const stopStream = (stream: MediaStream | undefined): void =>
+	stream?.getTracks().forEach((track) => track.stop());
+
+export default class MeetingMediaSession {
+	readonly meetingId: string;
+
+	readonly room: Room;
+
+	private readonly initialAudio: InitialMediaSettings;
+
+	private readonly initialVideo: InitialMediaSettings;
+
+	private readonly audioPlayer = new RemoteAudioPlayer();
+
+	private operations: Promise<unknown> = Promise.resolve();
+
+	private started = false;
+
+	private disposed = false;
+
+	private establishing = false;
+
+	private hasFailed = false;
+
+	private retryAttempt = 0;
+
+	private retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+	private audioUnlockArmed = false;
+
+	private micTrack: LocalAudioTrack | undefined;
+
+	private micMuted: boolean;
+
+	private cameraTrack: LocalVideoTrack | undefined;
+
+	private cameraStream: MediaStream | undefined;
+
+	private processedVideoTrack: MediaStreamTrack | undefined;
+
+	private screenTrack: LocalVideoTrack | undefined;
+
+	private screenStream: MediaStream | undefined;
+
+	constructor(
+		meetingId: string,
+		initialAudio: InitialMediaSettings = { enabled: false },
+		initialVideo: InitialMediaSettings = { enabled: false }
+	) {
+		this.meetingId = meetingId;
+		this.initialAudio = initialAudio;
+		this.initialVideo = initialVideo;
+		this.micMuted = !initialAudio.enabled;
+		this.room = new Room(
+			buildRoomOptions(useStore.getState().session.attributes?.videoSimulcastTiers)
+		);
+		this.room
+			.on(RoomEvent.ConnectionStateChanged, this.onConnectionStateChanged)
+			.on(RoomEvent.Disconnected, this.onDisconnected)
+			.on(RoomEvent.TrackSubscribed, this.onTrackSubscribed)
+			.on(RoomEvent.TrackUnsubscribed, this.onTrackUnsubscribed)
+			.on(RoomEvent.TrackMuted, this.onTrackMuted)
+			.on(RoomEvent.TrackUnmuted, this.onTrackUnmuted)
+			.on(RoomEvent.ParticipantDisconnected, this.onParticipantDisconnected)
+			.on(RoomEvent.ActiveSpeakersChanged, this.onActiveSpeakersChanged)
+			.on(RoomEvent.ConnectionQualityChanged, this.onConnectionQualityChanged)
+			.on(RoomEvent.AudioPlaybackStatusChanged, this.onAudioPlaybackStatusChanged);
+		useStore.getState().initMeetingMedia(meetingId);
+	}
+
+	private get myUserId(): string {
+		return useStore.getState().session.id ?? '';
+	}
+
+	private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+		const run = this.operations.then(operation, operation);
+		this.operations = run.catch(() => undefined);
+		return run;
+	}
+
+	private isPublished(track: LocalTrack | undefined): boolean {
+		return !!track && this.room.localParticipant.getTrackPublication(track.source)?.track === track;
+	}
+
+	private storeLocalTrack(type: STREAM_TYPE, track: LocalTrack | undefined): void {
+		if (this.disposed) return;
+		const store = useStore.getState();
+		if (track) store.setMediaTrack(this.meetingId, this.myUserId, type, track, track.isMuted);
+		else store.removeMediaTrack(this.meetingId, this.myUserId, type);
+	}
+
+	connect(): void {
+		if (this.started || this.disposed) return;
+		this.started = true;
+		this.enqueue(() => this.acquireInitialMedia());
+		this.establish();
+	}
+
+	private async acquireInitialMedia(): Promise<void> {
+		await Promise.all([
+			this.createMicrophoneTrack(this.initialAudio.deviceId)
+				.then(() => {
+					if (this.initialAudio.enabled && !this.micMuted) {
+						return updateAudioStreamStatus(this.meetingId, true);
+					}
+					return undefined;
+				})
+				.catch((reason) => console.warn(reason)),
+			this.initialVideo.enabled
+				? this.createCameraTrack(this.initialVideo.deviceId, getVideoStream)
+						.then(() => updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, true))
+						.catch((reason) => console.warn(reason))
+				: undefined
+		]);
+	}
+
+	private async establish(): Promise<void> {
+		if (this.disposed || this.establishing || this.room.state !== ConnectionState.Disconnected) {
+			return;
+		}
+		this.establishing = true;
+		try {
+			const [iceServers, connection] = await Promise.all([
+				fetchTurnIceServers(this.meetingId),
+				getMediaConnection(this.meetingId)
+			]);
+			if (this.disposed) return;
+			await this.room.connect(`wss://${window.location.host}${connection.path}`, connection.token, {
+				rtcConfig: { iceServers }
+			});
+			this.retryAttempt = 0;
+		} catch {
+			this.scheduleRetry();
+		} finally {
+			this.establishing = false;
+		}
+	}
+
+	private scheduleRetry(): void {
+		if (this.disposed || this.retryTimer) return;
+		this.hasFailed = true;
+		useStore.getState().setMediaConnectionState(this.meetingId, MediaConnectionState.RECONNECTING);
+		const delay = RETRY_DELAYS_MS[Math.min(this.retryAttempt, RETRY_DELAYS_MS.length - 1)];
+		this.retryAttempt += 1;
+		this.retryTimer = setTimeout(() => {
+			this.retryTimer = undefined;
+			this.establish();
+		}, delay);
+	}
+
+	private async publishLocalTracks(): Promise<void> {
+		const pending: Array<[LocalTrack | undefined, TrackPublishOptions]> = [
+			[this.micTrack, MICROPHONE_OPTIONS],
+			[this.cameraTrack, CAMERA_OPTIONS],
+			[this.screenTrack, SCREEN_SHARE_OPTIONS]
+		];
+		await Promise.all(
+			pending.map(([track, options]) =>
+				track && !this.isPublished(track) ? this.publishWhenConnected(track, options) : undefined
+			)
+		);
+	}
+
+	private async publishWhenConnected(
+		track: LocalTrack,
+		options: TrackPublishOptions
+	): Promise<void> {
+		if (this.disposed || this.room.state !== ConnectionState.Connected) return;
+		await this.room.localParticipant
+			.publishTrack(track, options)
+			.catch((reason) => console.warn(reason));
+	}
+
+	private async unpublish(track: LocalTrack | undefined): Promise<void> {
+		if (track && this.isPublished(track)) {
+			await this.room.localParticipant.unpublishTrack(track, false);
+		}
+	}
+
+	private async createMicrophoneTrack(deviceId?: string): Promise<void> {
+		const stream = await getAudioStream(deviceId);
+		if (this.disposed) {
+			stopStream(stream);
+			return;
+		}
+		await this.setMicrophoneSource(firstTrack(stream, 'audio'));
+		useStore.getState().setLocalStreams(STREAM_TYPE.AUDIO, stream);
+	}
+
+	private async setMicrophoneSource(mediaStreamTrack: MediaStreamTrack): Promise<void> {
+		const previous = this.micTrack;
+		if (previous && this.isPublished(previous)) {
+			const previousMediaStreamTrack = previous.mediaStreamTrack;
+			await previous.replaceTrack(mediaStreamTrack, true);
+			previousMediaStreamTrack.stop();
+			return;
+		}
+		previous?.stop();
+		const track = new LocalAudioTrack(mediaStreamTrack, undefined, true);
+		if (this.micMuted) await track.mute();
+		this.micTrack = track;
+		this.storeLocalTrack(STREAM_TYPE.AUDIO, track);
+		await this.publishWhenConnected(track, MICROPHONE_OPTIONS);
+	}
+
+	muteMicrophone(): void {
+		this.micMuted = true;
+		this.micTrack?.mute().catch((reason) => console.warn(reason));
+	}
+
+	unmuteMicrophone(deviceId?: string): Promise<void> {
+		this.micMuted = false;
+		const track = this.micTrack;
+		if (track && track.mediaStreamTrack.readyState === 'live') {
+			return track.unmute().then(() => undefined);
+		}
+		return this.enqueue(() => this.createMicrophoneTrack(deviceId)).catch((reason) => {
+			this.micMuted = true;
+			throw reason;
+		});
+	}
+
+	switchMicrophone(deviceId: string): Promise<void> {
+		return this.enqueue(async () => {
+			await this.createMicrophoneTrack(deviceId);
+			useStore.getState().setSelectedDeviceId(STREAM_TYPE.AUDIO, deviceId);
+		});
+	}
+
+	private async createCameraTrack(
+		deviceId: string | undefined,
+		acquire: (deviceId?: string) => Promise<MediaStream>
+	): Promise<void> {
+		const stream = await acquire(deviceId);
+		if (this.disposed) {
+			stopStream(stream);
+			return;
+		}
+		const track = new LocalVideoTrack(firstTrack(stream, 'video'), undefined, true);
+		this.cameraStream = stream;
+		this.cameraTrack = track;
+		useStore.getState().setLocalStreams(STREAM_TYPE.VIDEO, stream);
+		this.storeLocalTrack(STREAM_TYPE.VIDEO, track);
+		await this.publishWhenConnected(track, CAMERA_OPTIONS);
+	}
+
+	private async releaseCamera(): Promise<void> {
+		const track = this.cameraTrack;
+		this.cameraTrack = undefined;
+		this.cameraStream = undefined;
+		this.processedVideoTrack = undefined;
+		await this.unpublish(track).catch((reason) => console.warn(reason));
+		track?.stop();
+		const store = useStore.getState();
+		store.removeLocalStreams(STREAM_TYPE.VIDEO);
+		store.removeBackgroundStream();
+		this.storeLocalTrack(STREAM_TYPE.VIDEO, undefined);
+	}
+
+	startVideo(
+		deviceId?: string,
+		acquire: (deviceId?: string) => Promise<MediaStream> = getVideoStream
+	): Promise<void> {
+		return this.enqueue(async () => {
+			if (!this.cameraTrack) {
+				await this.createCameraTrack(deviceId, acquire);
+				if (deviceId) useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
+			}
+			try {
+				await updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, true);
+			} catch (reason) {
+				await this.releaseCamera();
+				throw reason;
+			}
+		});
+	}
+
+	stopVideo(): Promise<void> {
+		return this.enqueue(async () => {
+			await this.releaseCamera();
+			await updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, false);
+		});
+	}
+
+	private async setCameraOutput(mediaStreamTrack: MediaStreamTrack): Promise<void> {
+		const track = this.cameraTrack;
+		if (!track || track.mediaStreamTrack === mediaStreamTrack) return;
+		if (this.isPublished(track)) {
+			await track.replaceTrack(mediaStreamTrack, true);
+			return;
+		}
+		const replacement = new LocalVideoTrack(mediaStreamTrack, undefined, true);
+		this.cameraTrack = replacement;
+		this.storeLocalTrack(STREAM_TYPE.VIDEO, replacement);
+		await this.publishWhenConnected(replacement, CAMERA_OPTIONS);
+	}
+
+	switchCamera(deviceId: string): Promise<void> {
+		return this.enqueue(async () => {
+			if (!this.cameraTrack) {
+				useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
+				return;
+			}
+			const stream = await getVideoStream(deviceId);
+			if (this.disposed || !this.cameraTrack) {
+				stopStream(stream);
+				return;
+			}
+			const previousStream = this.cameraStream;
+			this.cameraStream = stream;
+			if (!this.processedVideoTrack) await this.setCameraOutput(firstTrack(stream, 'video'));
+			stopStream(previousStream);
+			const store = useStore.getState();
+			store.setLocalStreams(STREAM_TYPE.VIDEO, stream);
+			store.setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
+		});
+	}
+
+	setVideoProcessorOutput(processedTrack: MediaStreamTrack | undefined): Promise<void> {
+		return this.enqueue(async () => {
+			const previous = this.processedVideoTrack;
+			this.processedVideoTrack = processedTrack;
+			const rawTrack = this.cameraStream ? first(this.cameraStream.getVideoTracks()) : undefined;
+			const output = processedTrack ?? rawTrack;
+			if (output) await this.setCameraOutput(output);
+			if (previous && previous !== processedTrack) previous.stop();
+		});
+	}
+
+	startScreenShare(): Promise<void> {
+		return this.enqueue(async () => {
+			if (this.screenTrack) return;
+			const stream = await getScreenStream();
+			if (this.disposed) {
+				stopStream(stream);
+				return;
+			}
+			const mediaStreamTrack = firstTrack(stream, 'video');
+			const track = new LocalVideoTrack(mediaStreamTrack, undefined, true);
+			mediaStreamTrack.addEventListener('ended', () => {
+				if (this.screenTrack === track) this.stopScreenShare().catch(() => undefined);
+			});
+			this.screenTrack = track;
+			this.screenStream = stream;
+			useStore.getState().setLocalStreams(STREAM_TYPE.SCREEN, stream);
+			this.storeLocalTrack(STREAM_TYPE.SCREEN, track);
+			await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS);
+			await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, true);
+		});
+	}
+
+	stopScreenShare(): Promise<void> {
+		return this.enqueue(async () => {
+			const track = this.screenTrack;
+			if (!track) return;
+			this.screenTrack = undefined;
+			this.screenStream = undefined;
+			await this.unpublish(track).catch((reason) => console.warn(reason));
+			track.stop();
+			useStore.getState().removeLocalStreams(STREAM_TYPE.SCREEN);
+			this.storeLocalTrack(STREAM_TYPE.SCREEN, undefined);
+			await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, false);
+		});
+	}
+
+	startAudioPlayback(): Promise<void> {
+		return this.room.startAudio();
+	}
+
+	private readonly unlockAudio = (): void => {
+		this.room.startAudio().catch(() => undefined);
+	};
+
+	private setAudioUnlock(armed: boolean): void {
+		if (armed === this.audioUnlockArmed) return;
+		this.audioUnlockArmed = armed;
+		if (armed) {
+			document.addEventListener('pointerdown', this.unlockAudio, true);
+			document.addEventListener('keydown', this.unlockAudio, true);
+		} else {
+			document.removeEventListener('pointerdown', this.unlockAudio, true);
+			document.removeEventListener('keydown', this.unlockAudio, true);
+		}
+	}
+
+	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		clearTimeout(this.retryTimer);
+		this.retryTimer = undefined;
+		this.setAudioUnlock(false);
+		this.room.removeAllListeners();
+		this.room.disconnect(true).catch(() => undefined);
+		this.audioPlayer.dispose();
+		this.micTrack?.stop();
+		this.cameraTrack?.stop();
+		this.screenTrack?.stop();
+		stopStream(this.cameraStream);
+		stopStream(this.screenStream);
+		this.micTrack = undefined;
+		this.cameraTrack = undefined;
+		this.screenTrack = undefined;
+		this.cameraStream = undefined;
+		this.screenStream = undefined;
+		useStore.getState().clearMeetingMedia(this.meetingId);
+	}
+
+	private readonly onConnectionStateChanged = (state: ConnectionState): void => {
+		const store = useStore.getState();
+		switch (state) {
+			case ConnectionState.Connected:
+				store.setMediaConnectionState(this.meetingId, MediaConnectionState.CONNECTED);
+				this.enqueue(() => this.publishLocalTracks());
+				break;
+			case ConnectionState.Reconnecting:
+			case ConnectionState.SignalReconnecting:
+				store.setMediaConnectionState(this.meetingId, MediaConnectionState.RECONNECTING);
+				break;
+			case ConnectionState.Connecting:
+				store.setMediaConnectionState(
+					this.meetingId,
+					this.hasFailed ? MediaConnectionState.RECONNECTING : MediaConnectionState.CONNECTING
+				);
+				break;
+			default:
+				break;
+		}
+	};
+
+	private readonly onDisconnected = (reason?: DisconnectReason): void => {
+		this.audioPlayer.detachAll();
+		const store = useStore.getState();
+		store.clearRemoteMedia(this.meetingId, this.myUserId);
+		if (reason !== undefined && FINAL_DISCONNECT_REASONS.includes(reason)) {
+			store.setMediaConnectionState(this.meetingId, MediaConnectionState.DISCONNECTED);
+			return;
+		}
+		this.scheduleRetry();
+	};
+
+	private readonly onTrackSubscribed = (
+		track: RemoteTrack,
+		publication: RemoteTrackPublication,
+		participant: RemoteParticipant
+	): void => {
+		if (track.kind === Track.Kind.Audio) this.audioPlayer.attach(participant.identity, track);
+		const type = streamTypeOf(track.source);
+		if (type) {
+			useStore
+				.getState()
+				.setMediaTrack(this.meetingId, participant.identity, type, track, publication.isMuted);
+		}
+	};
+
+	private readonly onTrackUnsubscribed = (
+		track: RemoteTrack,
+		_publication: RemoteTrackPublication,
+		participant: RemoteParticipant
+	): void => {
+		this.audioPlayer.detach(track);
+		const type = streamTypeOf(track.source);
+		if (type) useStore.getState().removeMediaTrack(this.meetingId, participant.identity, type);
+	};
+
+	private setPublicationMuted(
+		publication: TrackPublication,
+		participant: Participant,
+		muted: boolean
+	): void {
+		if (participant.isLocal && publication.source === Track.Source.Microphone) {
+			this.micMuted = muted;
+		}
+		const type = streamTypeOf(publication.source);
+		if (type) {
+			useStore.getState().setMediaTrackMuted(this.meetingId, participant.identity, type, muted);
+		}
+	}
+
+	private readonly onTrackMuted = (publication: TrackPublication, participant: Participant): void =>
+		this.setPublicationMuted(publication, participant, true);
+
+	private readonly onTrackUnmuted = (
+		publication: TrackPublication,
+		participant: Participant
+	): void => this.setPublicationMuted(publication, participant, false);
+
+	private readonly onParticipantDisconnected = (participant: RemoteParticipant): void => {
+		useStore.getState().removeMediaParticipant(this.meetingId, participant.identity);
+	};
+
+	private readonly onActiveSpeakersChanged = (speakers: Participant[]): void => {
+		useStore.getState().setMediaTalkingUsers(
+			this.meetingId,
+			speakers.map((speaker) => speaker.identity)
+		);
+	};
+
+	private readonly onConnectionQualityChanged = (
+		quality: ConnectionQuality,
+		participant: Participant
+	): void => {
+		useStore.getState().setMediaConnectionQuality(this.meetingId, participant.identity, quality);
+	};
+
+	private readonly onAudioPlaybackStatusChanged = (): void => {
+		const blocked = !this.room.canPlaybackAudio;
+		useStore.getState().setAudioPlaybackBlocked(this.meetingId, blocked);
+		this.setAudioUnlock(blocked);
+	};
+}
