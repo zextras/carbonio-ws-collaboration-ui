@@ -5,6 +5,7 @@
  */
 
 import { meetingAudioStreamChangedEventHandler } from './MeetingAudioStreamChangedEventHandler';
+import { EventName } from '../../../hooks/useEventListener';
 import { getActiveMeeting } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
 import {
@@ -15,7 +16,6 @@ import {
 import { mockPlayAudio } from '../../../tests/setupTests';
 import { WsEventType } from '../../../types/network/websocket/wsEvents';
 import { MeetingAudioStreamChangedEvent } from '../../../types/network/websocket/wsMeetingEvents';
-import BidirectionalConnectionAudioInOut from '../../webRTC/BidirectionalConnectionAudioInOut';
 
 const room = createMockRoom();
 const meeting = createMockMeeting({ roomId: room.id });
@@ -77,11 +77,23 @@ describe('meetingAudioStreamChangedEventHandler tests', () => {
 		const store = useStore.getState();
 		store.meetingConnection(meeting.id);
 		const activeMeeting = getActiveMeeting(useStore.getState(), meeting.id);
-		const muteAudioTrack = vi.spyOn(
-			activeMeeting!.bidirectionalAudioConn as BidirectionalConnectionAudioInOut,
-			'muteAudioTrack'
-		);
+		const muteMicrophone = vi.spyOn(activeMeeting!.mediaSession, 'muteMicrophone');
+		const dispatchEvent = vi.spyOn(window, 'dispatchEvent');
 		meetingAudioStreamChangedEventHandler(event);
-		expect(muteAudioTrack).toHaveBeenCalled();
+		expect(muteMicrophone).toHaveBeenCalled();
+		expect(dispatchEvent).toHaveBeenCalledWith(
+			new CustomEvent(EventName.MEMBER_MUTED, { detail: event })
+		);
+	});
+
+	test('The microphone is not muted when the session user mutes on their own', () => {
+		event.userId = 'sessionUserId';
+		event.active = false;
+		event.moderatorId = undefined;
+		useStore.getState().meetingConnection(meeting.id);
+		const activeMeeting = getActiveMeeting(useStore.getState(), meeting.id);
+		const muteMicrophone = vi.spyOn(activeMeeting!.mediaSession, 'muteMicrophone');
+		meetingAudioStreamChangedEventHandler(event);
+		expect(muteMicrophone).not.toHaveBeenCalled();
 	});
 });

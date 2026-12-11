@@ -285,7 +285,7 @@ describe('useTilesOrder custom hook - ordered by who is speaking', () => {
 
 		act(() => {
 			useStore.getState().setPinnedTile({ userId: '2', type: STREAM_TYPE.VIDEO });
-			useStore.getState().setTalkingUser(participant3.userId, true);
+			useStore.getState().setMediaTalkingUsers(meeting.id, [participant3.userId]);
 			vi.advanceTimersByTime(1000);
 		});
 

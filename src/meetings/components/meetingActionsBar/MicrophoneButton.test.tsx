@@ -103,8 +103,8 @@ describe('Microphone button', () => {
 		activeMeetingSetup(false);
 		vi.spyOn(api, 'updateAudioStreamStatus').mockResolvedValue({} as Response);
 
-		const bidirectionalAudioConn = useStore.getState().activeMeeting?.bidirectionalAudioConn;
-		vi.spyOn(bidirectionalAudioConn!, 'unmuteAudioTrack').mockResolvedValue();
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
 
 		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
 		const microphoneButton = await screen.findByTestId(buttonDataTestId);
@@ -123,11 +123,9 @@ describe('Microphone button', () => {
 		activeMeetingSetup(false);
 		vi.spyOn(api, 'updateAudioStreamStatus').mockRejectedValue(new Error('Controlled error'));
 
-		const bidirectionalAudioConn = useStore.getState().activeMeeting?.bidirectionalAudioConn;
-		vi.spyOn(bidirectionalAudioConn!, 'unmuteAudioTrack').mockResolvedValue();
-		const muteAudioTrack = vi
-			.spyOn(bidirectionalAudioConn!, 'muteAudioTrack')
-			.mockImplementation(() => {});
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
+		const muteMicrophone = vi.spyOn(mediaSession!, 'muteMicrophone').mockImplementation(() => {});
 
 		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
 		const microphoneButton = await screen.findByTestId(buttonDataTestId);
@@ -136,18 +134,16 @@ describe('Microphone button', () => {
 		await user.click(microphoneButton);
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
 		// The local track state is rolled back to muted
-		expect(muteAudioTrack).toHaveBeenCalled();
+		expect(muteMicrophone).toHaveBeenCalled();
 	});
 
 	test('Microphone button is re-enabled when updateAudioStreamStatus fails on disabling', async () => {
 		activeMeetingSetup(true);
 		vi.spyOn(api, 'updateAudioStreamStatus').mockRejectedValue(new Error('Controlled error'));
 
-		const bidirectionalAudioConn = useStore.getState().activeMeeting?.bidirectionalAudioConn;
-		vi.spyOn(bidirectionalAudioConn!, 'muteAudioTrack').mockImplementation(() => {});
-		const unmuteAudioTrack = vi
-			.spyOn(bidirectionalAudioConn!, 'unmuteAudioTrack')
-			.mockResolvedValue();
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		vi.spyOn(mediaSession!, 'muteMicrophone').mockImplementation(() => {});
+		const unmuteMicrophone = vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
 
 		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
 		const microphoneButton = await screen.findByTestId(buttonDataTestId);
@@ -156,6 +152,6 @@ describe('Microphone button', () => {
 		await user.click(microphoneButton);
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
 		// The local track state is rolled back to unmuted
-		expect(unmuteAudioTrack).toHaveBeenCalled();
+		expect(unmuteMicrophone).toHaveBeenCalled();
 	});
 });

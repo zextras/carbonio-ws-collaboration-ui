@@ -10,6 +10,10 @@ import { act, screen } from '@testing-library/react';
 import MobileActionBar from './MobileActionBar';
 import * as api from '../../../network/apis/MeetingsApi';
 import useStore from '../../../store/Store';
+import {
+	createMockMediaStream,
+	createMockMediaStreamTrack
+} from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
@@ -111,24 +115,20 @@ describe('MobileActionBar test', () => {
 		expect(spyOnUpdateAudioStreamStatus).toHaveBeenCalled();
 	});
 
-	test('Toggle video stream: updates local stream track when peer connection already exists', async () => {
-		const spyOnUpdateMediaOffer = vi.spyOn(api, 'updateMediaOffer');
-		const fakeStream = {} as MediaStream;
+	test('Toggle video stream: publishes the front camera and enables the video flag', async () => {
+		const spyOnUpdateMediaOffer = vi
+			.spyOn(api, 'updateMediaOffer')
+			.mockResolvedValue({} as Response);
+		const frontCamera = createMockMediaStream([createMockMediaStreamTrack('video')]);
 		const spyOnGetFrontCameraStream = vi
 			.spyOn(UserMediaManager, 'getFrontCameraStream')
-			.mockResolvedValue(fakeStream);
+			.mockResolvedValue(frontCamera);
 
 		const store = useStore.getState();
 		store.setLoginInfo({ id: 'userId', name: 'User' });
 		store.addRooms([mockRoom]);
 		store.addMeetings([mockMeeting]);
 		store.meetingConnection(mockMeeting.id);
-
-		const videoOutConn = useStore.getState().activeMeeting?.videoOutConn;
-		videoOutConn!.peerConn = {} as RTCPeerConnection;
-		const updateTrackSpy = vi
-			.spyOn(videoOutConn!, 'updateLocalStreamTrack')
-			.mockResolvedValue({} as MediaStreamTrack);
 
 		const { user } = routerContextSetup(
 			<MobileActionBar
@@ -142,7 +142,10 @@ describe('MobileActionBar test', () => {
 		await act(() => user.click(videoButtonOff));
 
 		expect(spyOnGetFrontCameraStream).toHaveBeenCalled();
-		expect(updateTrackSpy).toHaveBeenCalledWith(fakeStream);
+		expect(
+			useStore.getState().meetingMedia?.tracks[`userId-${STREAM_TYPE.VIDEO}`]?.track
+				.mediaStreamTrack
+		).toBe(frontCamera.getVideoTracks()[0]);
 		expect(spyOnUpdateMediaOffer).toHaveBeenCalledWith(mockMeeting.id, STREAM_TYPE.VIDEO, true);
 	});
 
@@ -158,8 +161,8 @@ describe('MobileActionBar test', () => {
 		});
 		store.meetingConnection(mockMeeting.id);
 
-		const videoOutConn = useStore.getState().activeMeeting?.videoOutConn;
-		const stopVideoSpy = vi.spyOn(videoOutConn!, 'stopVideo').mockResolvedValue({} as Response);
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const stopVideoSpy = vi.spyOn(mediaSession!, 'stopVideo').mockResolvedValue();
 
 		const { user } = routerContextSetup(
 			<MobileActionBar

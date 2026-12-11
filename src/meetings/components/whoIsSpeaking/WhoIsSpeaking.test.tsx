@@ -61,9 +61,7 @@ beforeEach(() => {
 	store.addRooms([room]);
 	store.addMeetings([meeting]);
 	store.meetingConnection(meeting.id);
-	store.setTalkingUser(user3.id, true);
-	store.setTalkingUser(user2.id, true);
-	store.setTalkingUser(user1.id, true);
+	store.setMediaTalkingUsers(meeting.id, [user3.id, user2.id, user1.id]);
 });
 
 describe('Who is speaking', () => {

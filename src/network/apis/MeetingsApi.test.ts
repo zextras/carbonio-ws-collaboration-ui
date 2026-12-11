@@ -8,13 +8,12 @@ import { size } from 'lodash';
 
 import {
 	acceptWaitingUser,
-	createAudioOffer,
-	createMediaAnswer,
 	createMeeting,
 	declineMeeting,
 	deleteMeeting,
 	enterMeeting,
 	getMeeting,
+	getMediaConnection,
 	getMeetingByMeetingId,
 	getScheduledMeetingName,
 	getWaitingList,
@@ -31,6 +30,7 @@ import {
 	updateMediaOffer
 } from './MeetingsApi';
 import useStore from '../../store/Store';
+import { getMockRoom } from '../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockMember,
@@ -68,7 +68,7 @@ const ongoingMeetingSetup = (): void => {
 	});
 };
 
-const sdpOffer = 'spdOfferMock';
+const mediaConnection = { path: '/services/videoserver', token: 'media-token' };
 
 vi.mock('../../utils/FetchUtils');
 
@@ -131,6 +131,7 @@ describe('Meetings API', () => {
 	test('joinMeeting is called correctly for a permanent meeting', async () => {
 		mockFetchAPI.mockResolvedValueOnce({ status: 'ACCEPTED' });
 		mockFetchAPI.mockResolvedValueOnce(null); // fetchTurnIceServers → TURN not configured → []
+		mockFetchAPI.mockResolvedValueOnce(mediaConnection);
 		mockFetchAPI.mockResolvedValueOnce(meetingMock);
 		await joinMeeting(
 			meetingMock.id,
@@ -150,11 +151,34 @@ describe('Meetings API', () => {
 		// Check if store is correctly updated
 		const store = useStore.getState();
 		expect(store.activeMeeting).toBeDefined();
+		expect(mockFetchAPI).toHaveBeenCalledWith(
+			`meetings/${meetingMock.id}/media/connection`,
+			RequestType.GET
+		);
+		await vi.waitFor(() =>
+			expect(getMockRoom(store.activeMeeting?.mediaSession).connect).toHaveBeenCalledWith(
+				expect.stringMatching(/^wss:\/\/.*\/services\/videoserver$/),
+				mediaConnection.token,
+				{ rtcConfig: { iceServers: [] } }
+			)
+		);
+	});
+
+	test('joinMeeting does not open the media connection while waiting to be accepted', async () => {
+		mockFetchAPI.mockResolvedValueOnce({ status: 'WAITING' });
+		await joinMeeting(meetingMock.id, { audioStreamEnabled: false, videoStreamEnabled: false }, {});
+
+		expect(useStore.getState().activeMeeting).toBeUndefined();
+		expect(mockFetchAPI).not.toHaveBeenCalledWith(
+			`meetings/${meetingMock.id}/media/connection`,
+			RequestType.GET
+		);
 	});
 
 	test('joinMeeting is called correctly for a scheduled meeting', async () => {
 		mockFetchAPI.mockResolvedValueOnce({ status: 'ACCEPTED' });
 		mockFetchAPI.mockResolvedValueOnce(null); // fetchTurnIceServers → TURN not configured → []
+		mockFetchAPI.mockResolvedValueOnce(mediaConnection);
 		mockFetchAPI.mockResolvedValueOnce(scheduledMeetingMock);
 		await joinMeeting(
 			meetingMock.id,
@@ -387,12 +411,11 @@ describe('Meetings API', () => {
 
 	test('updateVideoStreamStatus is called to set video enabled', async () => {
 		ongoingMeetingSetup();
-		await updateMediaOffer(meetingMock.id, STREAM_TYPE.VIDEO, true, sdpOffer);
+		await updateMediaOffer(meetingMock.id, STREAM_TYPE.VIDEO, true);
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/media`, RequestType.PUT, {
 			type: STREAM_TYPE.VIDEO,
-			enabled: true,
-			sdp: sdpOffer
+			enabled: true
 		});
 	});
 
@@ -408,12 +431,11 @@ describe('Meetings API', () => {
 
 	test('updateScreenStreamStatus is called to set screen share enabled', async () => {
 		ongoingMeetingSetup();
-		await updateMediaOffer(meetingMock.id, STREAM_TYPE.SCREEN, true, sdpOffer);
+		await updateMediaOffer(meetingMock.id, STREAM_TYPE.SCREEN, true);
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/media`, RequestType.PUT, {
 			type: STREAM_TYPE.SCREEN,
-			enabled: true,
-			sdp: sdpOffer
+			enabled: true
 		});
 	});
 
@@ -511,28 +533,15 @@ describe('Meetings API', () => {
 		);
 	});
 
-	test('createMediaAnswer is called correctly', async () => {
-		await createMediaAnswer(meetingMock.id, 'sdpAnswer');
+	test('getMediaConnection is called correctly', async () => {
+		mockFetchAPI.mockResolvedValueOnce(mediaConnection);
+		const connection = await getMediaConnection(meetingMock.id);
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(
-			`meetings/${meetingMock.id}/media/answer`,
-			RequestType.PUT,
-			{
-				sdp: 'sdpAnswer'
-			}
+			`meetings/${meetingMock.id}/media/connection`,
+			RequestType.GET
 		);
-	});
-
-	test('createAudioOffer is called correctly', async () => {
-		await createAudioOffer(meetingMock.id, 'sdpOffer');
-
-		expect(mockFetchAPI).toHaveBeenCalledWith(
-			`meetings/${meetingMock.id}/audio/offer`,
-			RequestType.PUT,
-			{
-				sdp: 'sdpOffer'
-			}
-		);
+		expect(connection).toStrictEqual(mediaConnection);
 	});
 
 	test('getScheduledMeetingName is called correctly', async () => {
@@ -544,6 +553,7 @@ describe('Meetings API', () => {
 	test('User joins a meeting where some participants have raised their hands', async () => {
 		mockFetchAPI.mockResolvedValueOnce({ status: 'ACCEPTED' });
 		mockFetchAPI.mockResolvedValueOnce(null); // fetchTurnIceServers → TURN not configured → []
+		mockFetchAPI.mockResolvedValueOnce(mediaConnection);
 		const meeting = createMockMeeting({
 			participants: [
 				createMockParticipants({ userId: 'user1' }),

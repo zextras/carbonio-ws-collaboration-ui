@@ -116,7 +116,7 @@ const storeSetupGroupMeetingPip = (): { user: UserEvent; store: RootStore } => {
 	store.meetingConnection(meeting.id);
 	store.setLocalStreams(STREAM_TYPE.VIDEO, new MediaStream());
 	store.setAttributes(createMockAttributesList());
-	store.setTalkingUser(user2.id, true);
+	store.setMediaTalkingUsers(meeting.id, [user2.id]);
 	const spyUseParams = vi.spyOn(ReactRouter, 'useParams');
 	spyUseParams.mockReturnValue({ meetingId: meeting.id });
 	const { user } = setup(

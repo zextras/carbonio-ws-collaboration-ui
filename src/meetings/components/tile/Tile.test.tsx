@@ -7,9 +7,11 @@ import React from 'react';
 
 import { screen, act } from '@testing-library/react';
 import { UserEvent } from '@testing-library/user-event';
+import { ConnectionQuality, Track } from 'livekit-client';
 
 import Tile from './Tile';
 import useStore from '../../../store/Store';
+import { createMockRemoteTrack } from '../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockMember,
@@ -22,6 +24,7 @@ import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
 import { MemberBe, RoomBe } from '../../../types/network/models/roomBeTypes';
 import { UserBe } from '../../../types/network/models/userBeTypes';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
+import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { MeetingParticipant } from '../../../types/store/MeetingTypes';
 import { RootStore } from '../../../types/store/StoreTypes';
 
@@ -85,7 +88,7 @@ const storeSetupTileAudioOffAndVideoOn = (): { user: UserEvent; store: RootStore
 const setupActiveMeeting = (): void => {
 	const store: RootStore = useStore.getState();
 	store.meetingConnection(meeting.id, { enabled: true, deviceId: 'audioId' });
-	store.setTalkingUser(user3.id, true);
+	store.setMediaTalkingUsers(meeting.id, [user3.id]);
 
 	setup(
 		<Tile
@@ -220,9 +223,9 @@ describe('Tile test - on meeting', () => {
 
 	test('User screen share tile shows the connection indicator when the connection is unstable', () => {
 		const store = useStore.getState();
-		store.setApiVersion('1.6.15');
 		store.meetingConnection(meeting.id, { enabled: true });
-		store.setParticipantConnectionQuality(meeting.id, user2.id, 4, 1);
+		store.setMediaConnectionState(meeting.id, MediaConnectionState.CONNECTED);
+		store.setMediaConnectionQuality(meeting.id, user2.id, ConnectionQuality.Poor);
 		setup(<Tile userId={user2.id} meetingId={meeting.id} isScreenShare />);
 		expect(screen.getByTestId('connection_quality_indicator')).toBeInTheDocument();
 	});
@@ -295,95 +298,88 @@ describe('Tile actions', () => {
 	});
 });
 
-describe('Tile — downlink tile ceiling', () => {
-	const M = 'ceilingMeetingId';
-	const tiers = [
-		{ name: 'low', height: 144 },
-		{ name: 'medium', height: 360 },
-		{ name: 'high', height: 720 }
-	];
-	const resizeCallbacks: Array<{ cb: ResizeObserverCallback; live: boolean }> = [];
-	const fireResize = (): void =>
-		act(() => resizeCallbacks.filter((o) => o.live).forEach((o) => o.cb([], {} as ResizeObserver)));
-	const ceilings = (): Record<string, number> => ({
-		...useStore.getState().activeMeeting?.tileCeilings
+describe('Tile — LiveKit video track', () => {
+	const videoOf = (): HTMLVideoElement => screen.getByTestId('tile_video') as HTMLVideoElement;
+
+	const setupRemoteVideo = (muted = false): ReturnType<typeof createMockRemoteTrack> => {
+		const store = useStore.getState();
+		store.meetingConnection(meeting.id, { enabled: true });
+		store.changeStreamStatus(meeting.id, user2.id, STREAM_TYPE.VIDEO, true);
+		const track = createMockRemoteTrack(Track.Source.Camera);
+		store.setMediaTrack(meeting.id, user2.id, STREAM_TYPE.VIDEO, track, muted);
+		return track;
+	};
+
+	test('the subscribed camera track is attached to the tile video and detached on unmount', () => {
+		const track = setupRemoteVideo();
+		const { unmount } = setup(<Tile userId={user2.id} meetingId={meeting.id} />);
+		const video = videoOf();
+		expect(track.attach).toHaveBeenCalledWith(video);
+		expect(video).toHaveAttribute('data-track-attached', 'true');
+		unmount();
+		expect(track.detach).toHaveBeenCalledWith(video);
 	});
 
-	beforeEach(() => {
-		resizeCallbacks.length = 0;
-		vi.mocked(window.ResizeObserver).mockImplementation(function ResizeObserverMock(
-			cb: ResizeObserverCallback
-		) {
-			const entry = { cb, live: true };
-			resizeCallbacks.push(entry);
-			return {
-				observe: vi.fn(),
-				unobserve: vi.fn(),
-				disconnect: (): void => {
-					entry.live = false;
-				}
-			} as unknown as ResizeObserver;
+	test('a muted camera track is not attached', () => {
+		const track = setupRemoteVideo(true);
+		setup(<Tile userId={user2.id} meetingId={meeting.id} />);
+		expect(track.attach).not.toHaveBeenCalled();
+		expect(videoOf()).toHaveAttribute('data-track-attached', 'false');
+	});
+
+	test('the track is detached when it gets muted and attached again when unmuted', () => {
+		const track = setupRemoteVideo();
+		setup(<Tile userId={user2.id} meetingId={meeting.id} />);
+		const video = videoOf();
+		act(() => {
+			useStore.getState().setMediaTrackMuted(meeting.id, user2.id, STREAM_TYPE.VIDEO, true);
 		});
-		vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(
-			this: Element
-		) {
-			const height = Number(this.closest('[data-height]')?.getAttribute('data-height') ?? 0);
-			return { height } as DOMRect;
+		expect(track.detach).toHaveBeenCalledWith(video);
+		act(() => {
+			useStore.getState().setMediaTrackMuted(meeting.id, user2.id, STREAM_TYPE.VIDEO, false);
 		});
-		useStore.setState({
-			session: { id: 'me', attributes: { videoSimulcastTiers: tiers } },
-			activeMeeting: {
-				meetingId: M,
-				tileCeilings: {},
-				connectionQuality: {},
-				subscription: {},
-				localStreams: {},
-				talkingUsers: [],
-				usersWithHandRaised: [],
-				virtualBackground: {}
-			}
-		} as unknown as RootStore);
+		expect(track.attach).toHaveBeenCalledTimes(2);
 	});
 
-	const GridWithPip = ({ pipUserId }: { pipUserId?: string }): React.JSX.Element => (
-		<>
-			<div data-height="500">
-				<Tile userId="userA" meetingId={M} />
-			</div>
-			{pipUserId && (
-				<div data-height="162">
-					<Tile userId={pipUserId} meetingId={M} isPip />
-				</div>
-			)}
-		</>
-	);
-
-	test('a picture-in-picture tile neither caps nor removes the ceiling of the main tile', () => {
-		const { rerender } = setup(<GridWithPip />);
-		fireResize();
-		expect(ceilings()).toEqual({ 'userA-video': 2 });
-
-		rerender(<GridWithPip pipUserId="userA" />);
-		fireResize();
-		expect(ceilings()).toEqual({ 'userA-video': 2 });
-
-		rerender(<GridWithPip />);
-		fireResize();
-		expect(ceilings()).toEqual({ 'userA-video': 2 });
+	test('the track is not attached while the participant video flag is off', () => {
+		const track = setupRemoteVideo();
+		useStore.getState().changeStreamStatus(meeting.id, user2.id, STREAM_TYPE.VIDEO, false);
+		setup(<Tile userId={user2.id} meetingId={meeting.id} />);
+		expect(track.attach).not.toHaveBeenCalled();
 	});
 
-	test('a tile switching to another user publishes the new user ceiling even at the same size', () => {
-		const SingleTile = ({ userId }: { userId: string }): React.JSX.Element => (
-			<div data-height="300">
-				<Tile userId={userId} meetingId={M} />
-			</div>
+	test('the screen share tile attaches the screen track', () => {
+		const store = useStore.getState();
+		store.meetingConnection(meeting.id, { enabled: true });
+		const track = createMockRemoteTrack(Track.Source.ScreenShare);
+		store.setMediaTrack(meeting.id, user2.id, STREAM_TYPE.SCREEN, track, false);
+		setup(<Tile userId={user2.id} meetingId={meeting.id} isScreenShare />);
+		expect(track.attach).toHaveBeenCalledWith(videoOf());
+		expect(screen.getByTestId('tile')).toHaveAttribute('data-type', STREAM_TYPE.SCREEN);
+	});
+
+	test('a picture-in-picture tile attaches the same track to its own element', () => {
+		const track = setupRemoteVideo();
+		setup(
+			<>
+				<Tile userId={user2.id} meetingId={meeting.id} />
+				<Tile userId={user2.id} meetingId={meeting.id} isPip />
+			</>
 		);
-		const { rerender } = setup(<SingleTile userId="userA" />);
-		fireResize();
-		expect(ceilings()).toEqual({ 'userA-video': 1 });
+		const [mainVideo, pipVideo] = screen.getAllByTestId('tile_video');
+		expect(track.attach).toHaveBeenCalledWith(mainVideo);
+		expect(track.attach).toHaveBeenCalledWith(pipVideo);
+	});
 
-		rerender(<SingleTile userId="userB" />);
-		fireResize();
-		expect(ceilings()).toEqual({ 'userB-video': 1 });
+	test('the tile exposes the talking state', () => {
+		setupRemoteVideo();
+		setup(<Tile userId={user2.id} meetingId={meeting.id} />);
+		const tile = screen.getByTestId('tile');
+		expect(tile).toHaveAttribute('data-user-id', user2.id);
+		expect(tile).toHaveAttribute('data-talking', 'false');
+		act(() => {
+			useStore.getState().setMediaTalkingUsers(meeting.id, [user2.id]);
+		});
+		expect(tile).toHaveAttribute('data-talking', 'true');
 	});
 });

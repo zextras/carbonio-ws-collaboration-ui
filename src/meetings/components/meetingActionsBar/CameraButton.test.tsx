@@ -10,6 +10,10 @@ import { act, screen, waitFor } from '@testing-library/react';
 import CameraButton from './CameraButton';
 import * as api from '../../../network/apis/MeetingsApi';
 import useStore from '../../../store/Store';
+import {
+	createMockMediaStream,
+	createMockMediaStreamTrack
+} from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup, setup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
@@ -104,12 +108,10 @@ describe('Camera button', () => {
 
 	test('Camera button is disabled while enabling video and re-enabled when stream status updates', async () => {
 		activeMeetingSetup(false);
-		vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValue({} as MediaStream);
-		vi.spyOn(api, 'updateMediaOffer').mockResolvedValue({} as Response);
-
-		const videoOutConn = useStore.getState().activeMeeting?.videoOutConn;
-		videoOutConn!.peerConn = {} as RTCPeerConnection;
-		vi.spyOn(videoOutConn!, 'updateLocalStreamTrack').mockResolvedValue({} as MediaStreamTrack);
+		vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValue(
+			createMockMediaStream([createMockMediaStreamTrack('video')])
+		);
+		const updateMediaOffer = vi.spyOn(api, 'updateMediaOffer').mockResolvedValue({} as Response);
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
 		const cameraButton = await screen.findByTestId('cameraButton');
@@ -117,6 +119,9 @@ describe('Camera button', () => {
 
 		await user.click(cameraButton);
 		expect(cameraButton).toBeDisabled();
+		await waitFor(() =>
+			expect(updateMediaOffer).toHaveBeenCalledWith(mockMeeting.id, STREAM_TYPE.VIDEO, true)
+		);
 
 		act(() => {
 			useStore.getState().changeStreamStatus(mockMeeting.id, 'userId', STREAM_TYPE.VIDEO, true);
@@ -124,28 +129,26 @@ describe('Camera button', () => {
 		expect(cameraButton).toBeEnabled();
 	});
 
-	test('Camera button is re-enabled when updateMediaOffer fails', async () => {
+	test('Camera button starts the selected camera', async () => {
 		activeMeetingSetup(false);
-		vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValue({} as MediaStream);
-		vi.spyOn(api, 'updateMediaOffer').mockRejectedValue(controlledError);
-
-		const videoOutConn = useStore.getState().activeMeeting?.videoOutConn;
-		videoOutConn!.peerConn = {} as RTCPeerConnection;
-		vi.spyOn(videoOutConn!, 'updateLocalStreamTrack').mockResolvedValue({} as MediaStreamTrack);
+		useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, 'cameraId');
+		const startVideo = vi
+			.spyOn(useStore.getState().activeMeeting!.mediaSession, 'startVideo')
+			.mockResolvedValue();
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
 		const cameraButton = await screen.findByTestId('cameraButton');
 		await waitFor(() => expect(cameraButton).toBeEnabled());
 
 		await user.click(cameraButton);
-		await waitFor(() => expect(cameraButton).toBeEnabled());
+		expect(startVideo).toHaveBeenCalledWith('cameraId');
 	});
 
-	test('Camera button is re-enabled when the media offer fails while starting video', async () => {
+	test('Camera button is re-enabled when updateMediaOffer fails', async () => {
 		activeMeetingSetup(false);
-		vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValue({
-			getVideoTracks: () => [{ stop: vi.fn() }]
-		} as unknown as MediaStream);
+		vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValue(
+			createMockMediaStream([createMockMediaStreamTrack('video')])
+		);
 		vi.spyOn(api, 'updateMediaOffer').mockRejectedValue(controlledError);
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
@@ -154,12 +157,27 @@ describe('Camera button', () => {
 
 		await user.click(cameraButton);
 		await waitFor(() => expect(cameraButton).toBeEnabled());
+		expect(useStore.getState().meetingMedia?.tracks).toStrictEqual({});
+	});
+
+	test('Camera button is re-enabled when the camera cannot be acquired', async () => {
+		activeMeetingSetup(false);
+		vi.spyOn(UserMediaManager, 'getVideoStream').mockRejectedValue(controlledError);
+		const updateMediaOffer = vi.spyOn(api, 'updateMediaOffer');
+
+		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
+		const cameraButton = await screen.findByTestId('cameraButton');
+		await waitFor(() => expect(cameraButton).toBeEnabled());
+
+		await user.click(cameraButton);
+		await waitFor(() => expect(cameraButton).toBeEnabled());
+		expect(updateMediaOffer).not.toHaveBeenCalled();
 	});
 
 	test('Camera button is re-enabled when stopVideo fails', async () => {
 		activeMeetingSetup(true);
-		const videoOutConn = useStore.getState().activeMeeting?.videoOutConn;
-		vi.spyOn(videoOutConn!, 'stopVideo').mockRejectedValue(controlledError);
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		vi.spyOn(mediaSession!, 'stopVideo').mockRejectedValue(controlledError);
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
 		const cameraButton = await screen.findByTestId('cameraButton');

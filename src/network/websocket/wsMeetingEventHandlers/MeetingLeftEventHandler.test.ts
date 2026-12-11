@@ -6,7 +6,6 @@
 
 import { meetingLeftEventHandler } from './MeetingLeftEventHandler';
 import { EventName } from '../../../hooks/useEventListener';
-import { getActiveMeeting } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
 import {
 	createMockMeeting,
@@ -19,7 +18,6 @@ import {
 	MeetingLeftReason
 } from '../../../types/network/websocket/wsMeetingEvents';
 import { RoomType } from '../../../types/store/RoomTypes';
-import SubscriptionsManager from '../../webRTC/SubscriptionsManager';
 
 const room = createMockRoom();
 const meeting = createMockMeeting({ roomId: room.id });
@@ -66,19 +64,16 @@ describe('meetingLeftEventHandler tests', () => {
 		expect(meet.participants[event.userId]).toBeUndefined();
 	});
 
-	test('Left participant video subscription is been removed', () => {
-		const activeMeeting = getActiveMeeting(useStore.getState(), meeting.id);
-		const subscriptionManager = activeMeeting?.videoScreenIn?.subscriptionManager;
-		const deleteSub = vi.spyOn(subscriptionManager as SubscriptionsManager, 'deleteSubscription');
+	test('Left participant hand is lowered', () => {
+		useStore.getState().setUserWithHandRaised(event.userId, true);
 		meetingLeftEventHandler(event);
-		expect(deleteSub).toHaveBeenCalled();
+		expect(useStore.getState().activeMeeting?.usersWithHandRaised).not.toContain(event.userId);
 	});
 
-	test('Left participant is removed from talking users', () => {
-		const store = useStore.getState();
-		store.setTalkingUser(event.userId, true);
+	test('LiveKit-derived state of the left participant is left to LiveKit events', () => {
+		useStore.getState().setMediaTalkingUsers(meeting.id, [event.userId]);
 		meetingLeftEventHandler(event);
-		expect(store.activeMeeting?.talkingUsers).not.toContain(event.userId);
+		expect(useStore.getState().meetingMedia?.talkingUsers).toStrictEqual([event.userId]);
 	});
 });
 

@@ -12,6 +12,7 @@ import MeetingSkeleton from './MeetingSkeleton';
 import { mockGoToInfoPage } from '../../hooks/__mocks__/useRouting';
 import * as api from '../../network/apis/MeetingsApi';
 import useStore from '../../store/Store';
+import { createMockMediaStream, createMockMediaStreamTrack } from '../../tests/createLiveKitMock';
 import {
 	createMockAttributesList,
 	createMockMeeting,
@@ -200,7 +201,9 @@ describe('Meeting action bar interaction with skeleton', () => {
 
 describe('Virtual Background setup', () => {
 	test('turn on and off blur', async () => {
-		HTMLCanvasElement.prototype.captureStream = vi.fn().mockReturnValue(new MediaStream());
+		HTMLCanvasElement.prototype.captureStream = vi
+			.fn()
+			.mockReturnValue(createMockMediaStream([createMockMediaStreamTrack('video')]));
 
 		const { store } = storeSetupGroupMeetingSkeleton();
 		expect(store.activeMeeting).not.toBeDefined();

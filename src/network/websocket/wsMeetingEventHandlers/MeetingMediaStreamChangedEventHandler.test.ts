@@ -16,7 +16,6 @@ import { mockPlayAudio } from '../../../tests/setupTests';
 import { WsEventType } from '../../../types/network/websocket/wsEvents';
 import { MeetingMediaStreamChangedEvent } from '../../../types/network/websocket/wsMeetingEvents';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
-import SubscriptionsManager from '../../webRTC/SubscriptionsManager';
 
 const room = createMockRoom();
 const meeting = createMockMeeting({ roomId: room.id });
@@ -80,21 +79,14 @@ describe('meetingMediaStreamChangedEventHandler tests', () => {
 		expect(mockPlayAudio).not.toHaveBeenCalled();
 	});
 
-	test('RemoveSubscription is been called when new stream is inactive', () => {
+	test('LiveKit-derived track state is not changed by the WSC flag', () => {
+		event.mediaType = STREAM_TYPE.VIDEO;
 		event.active = false;
-		const activeMeeting = getActiveMeeting(useStore.getState(), meeting.id);
-		const subscriptionManager = activeMeeting?.videoScreenIn?.subscriptionManager;
-		const removeSub = vi.spyOn(subscriptionManager as SubscriptionsManager, 'removeSubscription');
+		const tracksBefore = useStore.getState().meetingMedia?.tracks;
 		meetingMediaStreamChangedEventHandler(event);
-		expect(removeSub).toHaveBeenCalled();
-	});
-
-	test('AddSubscription is been called when new stream is active', () => {
-		event.active = true;
-		const activeMeeting = getActiveMeeting(useStore.getState(), meeting.id);
-		const subscriptionManager = activeMeeting?.videoScreenIn?.subscriptionManager;
-		const addSub = vi.spyOn(subscriptionManager as SubscriptionsManager, 'addSubscription');
-		meetingMediaStreamChangedEventHandler(event);
-		expect(addSub).toHaveBeenCalled();
+		expect(useStore.getState().meetingMedia?.tracks).toBe(tracksBefore);
+		expect(useStore.getState().meetings[meeting.id].participants[event.userId].videoStreamOn).toBe(
+			false
+		);
 	});
 });

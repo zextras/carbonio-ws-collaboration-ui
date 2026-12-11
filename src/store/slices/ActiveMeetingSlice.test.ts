@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { ConnectionState } from 'livekit-client';
+
+import MeetingMediaSession from '../../network/media/MeetingMediaSession';
+import { getMockRoom } from '../../tests/createLiveKitMock';
 import {
 	MeetingAccordionType,
 	MeetingChatVisibility,
@@ -27,6 +31,53 @@ describe('Active Meeting Slice', () => {
 
 		useStore.getState().meetingDisconnection(meetingId);
 		expect(useStore.getState().activeMeeting).toBeUndefined();
+	});
+
+	describe('Media session', () => {
+		test('meetingConnection creates the media session and its media state', () => {
+			useStore.getState().meetingConnection(meetingId);
+			const session = useStore.getState().activeMeeting?.mediaSession;
+			expect(session).toBeInstanceOf(MeetingMediaSession);
+			expect(session?.meetingId).toBe(meetingId);
+			expect(useStore.getState().meetingMedia?.meetingId).toBe(meetingId);
+			expect(getMockRoom(session).connect).not.toHaveBeenCalled();
+		});
+
+		test('meetingDisconnection disposes the media session and clears its media state', () => {
+			useStore.getState().meetingConnection(meetingId);
+			const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+			room.state = ConnectionState.Connected;
+			useStore.getState().meetingDisconnection(meetingId);
+			expect(room.disconnect).toHaveBeenCalledWith(true);
+			expect(useStore.getState().meetingMedia).toBeUndefined();
+		});
+
+		test('meetingDisconnection of another meeting keeps the active session', () => {
+			useStore.getState().meetingConnection(meetingId);
+			const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+			useStore.getState().meetingDisconnection('otherMeetingId');
+			expect(room.disconnect).not.toHaveBeenCalled();
+			expect(useStore.getState().activeMeeting?.meetingId).toBe(meetingId);
+			expect(useStore.getState().meetingMedia?.meetingId).toBe(meetingId);
+		});
+
+		test('meetingDisconnection without an active meeting is a no-op', () => {
+			useStore.getState().meetingDisconnection(meetingId);
+			expect(() =>
+				useStore.getState().meetingDisconnection(undefined as unknown as string)
+			).not.toThrow();
+			expect(useStore.getState().activeMeeting).toBeUndefined();
+		});
+
+		test('meetingConnection replaces and disposes a previous session', () => {
+			useStore.getState().meetingConnection('otherMeetingId');
+			const previous = useStore.getState().activeMeeting?.mediaSession;
+			const disposeSpy = vi.spyOn(previous!, 'dispose');
+			useStore.getState().meetingConnection(meetingId);
+			expect(disposeSpy).toHaveBeenCalled();
+			expect(useStore.getState().activeMeeting?.mediaSession).not.toBe(previous);
+			expect(useStore.getState().meetingMedia?.meetingId).toBe(meetingId);
+		});
 	});
 
 	describe('Local streams', () => {
@@ -208,27 +259,6 @@ describe('Active Meeting Slice', () => {
 		});
 	});
 
-	describe('Talking users', () => {
-		test('Default talking users', () => {
-			expect(useStore.getState().activeMeeting?.talkingUsers).toStrictEqual([]);
-		});
-
-		test('Add talking users', () => {
-			useStore.getState().setTalkingUser('userId1', true);
-			useStore.getState().setTalkingUser('userId2', true);
-			expect(useStore.getState().activeMeeting?.talkingUsers).toStrictEqual(['userId1', 'userId2']);
-		});
-
-		test('Remove talking user', () => {
-			const userId = 'userId';
-			useStore.getState().setTalkingUser(userId, true);
-			expect(useStore.getState().activeMeeting?.talkingUsers).toStrictEqual([userId]);
-
-			useStore.getState().setTalkingUser(userId, false);
-			expect(useStore.getState().activeMeeting?.talkingUsers).toStrictEqual([]);
-		});
-	});
-
 	describe('Virtual background', () => {
 		test('Default virtual background', () => {
 			expect(useStore.getState().activeMeeting?.virtualBackground).toStrictEqual({
@@ -285,42 +315,6 @@ describe('Active Meeting Slice', () => {
 
 			useStore.getState().setUserWithHandRaised(userId, false);
 			expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([]);
-		});
-	});
-
-	describe('Tile ceilings', () => {
-		const feedKey = 'user1-video';
-
-		test('tileCeilings is initialized empty on connection', () => {
-			expect(useStore.getState().activeMeeting?.tileCeilings).toStrictEqual({});
-		});
-
-		test('setTileCeiling stores the rung keyed by feed key', () => {
-			useStore.getState().setTileCeiling(meetingId, feedKey, 1);
-			expect(useStore.getState().activeMeeting?.tileCeilings[feedKey]).toBe(1);
-		});
-
-		test('setTileCeiling overwrites the previous rung for the same key', () => {
-			useStore.getState().setTileCeiling(meetingId, feedKey, 2);
-			useStore.getState().setTileCeiling(meetingId, feedKey, 0);
-			expect(useStore.getState().activeMeeting?.tileCeilings[feedKey]).toBe(0);
-		});
-
-		test('setTileCeiling is a no-op for a non-active meeting', () => {
-			useStore.getState().setTileCeiling('other-meeting', feedKey, 0);
-			expect(useStore.getState().activeMeeting?.tileCeilings[feedKey]).toBeUndefined();
-		});
-
-		test('removeTileCeiling deletes the entry for a key (tile unmounted)', () => {
-			useStore.getState().setTileCeiling(meetingId, feedKey, 2);
-			useStore.getState().removeTileCeiling(meetingId, feedKey);
-			expect(useStore.getState().activeMeeting?.tileCeilings[feedKey]).toBeUndefined();
-		});
-
-		test('removeTileCeiling is a no-op for a non-active meeting', () => {
-			useStore.getState().setTileCeiling(meetingId, feedKey, 2);
-			useStore.getState().removeTileCeiling('other-meeting', feedKey);
-			expect(useStore.getState().activeMeeting?.tileCeilings[feedKey]).toBe(2);
 		});
 	});
 });

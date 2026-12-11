@@ -3,19 +3,14 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-only
  */
-import * as MeetingAudioAnsweredEventHandler from './MeetingAudioAnsweredEventHandler';
 import * as MeetingAudioStreamChangedEventHandler from './MeetingAudioStreamChangedEventHandler';
 import * as MeetingDeclinedEventHandler from './MeetingDeclinedEventHandler';
 import * as MeetingJoinedEventHandler from './MeetingJoinedEventHandler';
 import * as MeetingLeftEventHandler from './MeetingLeftEventHandler';
 import * as MeetingMediaStreamChangedEventHandler from './MeetingMediaStreamChangedEventHandler';
 import * as MeetingParticipantClashedEventHandler from './MeetingParticipantClashedEventHandler';
-import * as MeetingParticipantSubscribedEventHandler from './MeetingParticipantSubscribedEventHandler';
-import * as MeetingParticipantTalkingHandler from './MeetingParticipantTalkingHandler';
 import * as MeetingRecordingStartedEventHandler from './MeetingRecordingStartedEventHandler';
 import * as MeetingRecordingStoppedEventHandler from './MeetingRecordingStoppedEventHandler';
-import * as MeetingSDPAnsweredEventHandler from './MeetingSDPAnsweredEventHandler';
-import * as MeetingSDPOfferedEventHandler from './MeetingSDPOfferedEventHandler';
 import * as MeetingStartedEventHandler from './MeetingStartedEventHandler';
 import * as MeetingStoppedEventHandler from './MeetingStoppedEventHandler';
 import * as MeetingUserAcceptedEventHandler from './MeetingUserAcceptedEventHandler';
@@ -101,47 +96,6 @@ describe('wsMeetingEventsHandler', () => {
 		const handler = vi.spyOn(
 			MeetingMediaStreamChangedEventHandler,
 			'meetingMediaStreamChangedEventHandler'
-		);
-		wsMeetingEventsHandler(event as WsEvent);
-		expect(handler).toHaveBeenCalledWith(event);
-	});
-
-	test('MEETING_AUDIO_ANSWERED event is handled', () => {
-		const event = { type: WsEventType.MEETING_AUDIO_ANSWERED };
-		const handler = vi.spyOn(MeetingAudioAnsweredEventHandler, 'meetingAudioAnsweredEventHandler');
-		wsMeetingEventsHandler(event as WsEvent);
-		expect(handler).toHaveBeenCalledWith(event);
-	});
-
-	test('MEETING_SDP_ANSWERED event is handled', () => {
-		const event = { type: WsEventType.MEETING_SDP_ANSWERED, mediaType: STREAM_TYPE.SCREEN };
-		const handler = vi.spyOn(MeetingSDPAnsweredEventHandler, 'meetingSDPAnsweredEventHandler');
-		wsMeetingEventsHandler(event as WsEvent);
-		expect(handler).toHaveBeenCalledWith(event);
-	});
-
-	test('MEETING_SDP_OFFERED event is handled', () => {
-		const event = { type: WsEventType.MEETING_SDP_OFFERED };
-		const handler = vi.spyOn(MeetingSDPOfferedEventHandler, 'meetingSDPOfferedEventHandler');
-		wsMeetingEventsHandler(event as WsEvent);
-		expect(handler).toHaveBeenCalledWith(event);
-	});
-
-	test('MEETING_PARTICIPANT_SUBSCRIBED event is handled', () => {
-		const event = { type: WsEventType.MEETING_PARTICIPANT_SUBSCRIBED };
-		const handler = vi.spyOn(
-			MeetingParticipantSubscribedEventHandler,
-			'meetingParticipantSubscribedEventHandler'
-		);
-		wsMeetingEventsHandler(event as WsEvent);
-		expect(handler).toHaveBeenCalledWith(event);
-	});
-
-	test('MEETING_PARTICIPANT_TALKING event is handled', () => {
-		const event = { type: WsEventType.MEETING_PARTICIPANT_TALKING };
-		const handler = vi.spyOn(
-			MeetingParticipantTalkingHandler,
-			'meetingParticipantTalkingEventHandler'
 		);
 		wsMeetingEventsHandler(event as WsEvent);
 		expect(handler).toHaveBeenCalledWith(event);
