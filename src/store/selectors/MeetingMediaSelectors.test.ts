@@ -72,21 +72,31 @@ describe('Meeting media selectors', () => {
 			expect(qualityOf(myUserId)).toBeUndefined();
 		});
 
-		test.each([MediaConnectionState.RECONNECTING, MediaConnectionState.DISCONNECTED])(
-			'own level is lost and remote levels are hidden while %s',
-			(state) => {
-				useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.CONNECTED);
-				useStore
-					.getState()
-					.setMediaConnectionQuality(meetingId, myUserId, ConnectionQuality.Excellent);
-				useStore
-					.getState()
-					.setMediaConnectionQuality(meetingId, remoteUserId, ConnectionQuality.Poor);
-				useStore.getState().setMediaConnectionState(meetingId, state);
-				expect(qualityOf(myUserId)).toBe('lost');
-				expect(qualityOf(remoteUserId)).toBeUndefined();
-			}
-		);
+		test('own level is lost and remote levels are hidden while reconnecting', () => {
+			useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.CONNECTED);
+			useStore
+				.getState()
+				.setMediaConnectionQuality(meetingId, myUserId, ConnectionQuality.Excellent);
+			useStore
+				.getState()
+				.setMediaConnectionQuality(meetingId, remoteUserId, ConnectionQuality.Poor);
+			useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.RECONNECTING);
+			expect(qualityOf(myUserId)).toBe('lost');
+			expect(qualityOf(remoteUserId)).toBeUndefined();
+		});
+
+		test('every level is hidden after the server ended the media session', () => {
+			useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.CONNECTED);
+			useStore
+				.getState()
+				.setMediaConnectionQuality(meetingId, myUserId, ConnectionQuality.Excellent);
+			useStore
+				.getState()
+				.setMediaConnectionQuality(meetingId, remoteUserId, ConnectionQuality.Poor);
+			useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.DISCONNECTED);
+			expect(qualityOf(myUserId)).toBeUndefined();
+			expect(qualityOf(remoteUserId)).toBeUndefined();
+		});
 
 		test('is undefined for another meeting', () => {
 			useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.CONNECTED);

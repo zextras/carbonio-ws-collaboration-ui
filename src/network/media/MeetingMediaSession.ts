@@ -40,7 +40,6 @@ export type InitialMediaSettings = {
 export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
 
 const FINAL_DISCONNECT_REASONS: ReadonlyArray<DisconnectReason> = [
-	DisconnectReason.CLIENT_INITIATED,
 	DisconnectReason.DUPLICATE_IDENTITY,
 	DisconnectReason.PARTICIPANT_REMOVED,
 	DisconnectReason.ROOM_DELETED
@@ -91,6 +90,8 @@ export default class MeetingMediaSession {
 	private operations: Promise<unknown> = Promise.resolve();
 
 	private started = false;
+
+	private closing: Promise<void> | undefined;
 
 	private disposed = false;
 
@@ -148,6 +149,10 @@ export default class MeetingMediaSession {
 		return useStore.getState().session.id ?? '';
 	}
 
+	private get closed(): boolean {
+		return this.closing !== undefined;
+	}
+
 	private enqueue<T>(operation: () => Promise<T>): Promise<T> {
 		const run = this.operations.then(operation, operation);
 		this.operations = run.catch(() => undefined);
@@ -166,7 +171,7 @@ export default class MeetingMediaSession {
 	}
 
 	connect(): void {
-		if (this.started || this.disposed) return;
+		if (this.started || this.closed) return;
 		this.started = true;
 		this.enqueue(() => this.acquireInitialMedia());
 		this.establish();
@@ -191,7 +196,7 @@ export default class MeetingMediaSession {
 	}
 
 	private async establish(): Promise<void> {
-		if (this.disposed || this.establishing || this.room.state !== ConnectionState.Disconnected) {
+		if (this.closed || this.establishing || this.room.state !== ConnectionState.Disconnected) {
 			return;
 		}
 		this.establishing = true;
@@ -200,7 +205,7 @@ export default class MeetingMediaSession {
 				fetchTurnIceServers(this.meetingId),
 				getMediaConnection(this.meetingId)
 			]);
-			if (this.disposed) return;
+			if (this.closed) return;
 			await this.room.connect(`wss://${window.location.host}${connection.path}`, connection.token, {
 				rtcConfig: { iceServers }
 			});
@@ -213,7 +218,7 @@ export default class MeetingMediaSession {
 	}
 
 	private scheduleRetry(): void {
-		if (this.disposed || this.retryTimer) return;
+		if (this.closed || this.retryTimer) return;
 		this.hasFailed = true;
 		useStore.getState().setMediaConnectionState(this.meetingId, MediaConnectionState.RECONNECTING);
 		const delay = RETRY_DELAYS_MS[Math.min(this.retryAttempt, RETRY_DELAYS_MS.length - 1)];
@@ -241,7 +246,7 @@ export default class MeetingMediaSession {
 		track: LocalTrack,
 		options: TrackPublishOptions
 	): Promise<void> {
-		if (this.disposed || this.room.state !== ConnectionState.Connected) return;
+		if (this.closed || this.room.state !== ConnectionState.Connected) return;
 		await this.room.localParticipant
 			.publishTrack(track, options)
 			.catch((reason) => console.warn(reason));
@@ -255,7 +260,7 @@ export default class MeetingMediaSession {
 
 	private async createMicrophoneTrack(deviceId?: string): Promise<void> {
 		const stream = await getAudioStream(deviceId);
-		if (this.disposed) {
+		if (this.closed) {
 			stopStream(stream);
 			return;
 		}
@@ -311,7 +316,7 @@ export default class MeetingMediaSession {
 		acquire: (deviceId?: string) => Promise<MediaStream>
 	): Promise<void> {
 		const stream = await acquire(deviceId);
-		if (this.disposed) {
+		if (this.closed) {
 			stopStream(stream);
 			return;
 		}
@@ -381,7 +386,7 @@ export default class MeetingMediaSession {
 				return;
 			}
 			const stream = await getVideoStream(deviceId);
-			if (this.disposed || !this.cameraTrack) {
+			if (this.closed || !this.cameraTrack) {
 				stopStream(stream);
 				return;
 			}
@@ -410,7 +415,7 @@ export default class MeetingMediaSession {
 		return this.enqueue(async () => {
 			if (this.screenTrack) return;
 			const stream = await getScreenStream();
-			if (this.disposed) {
+			if (this.closed) {
 				stopStream(stream);
 				return;
 			}
@@ -462,14 +467,23 @@ export default class MeetingMediaSession {
 		}
 	}
 
-	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
+	close(): Promise<void> {
+		this.closing ??= this.disconnectRoom();
+		return this.closing;
+	}
+
+	private async disconnectRoom(): Promise<void> {
 		clearTimeout(this.retryTimer);
 		this.retryTimer = undefined;
 		this.setAudioUnlock(false);
 		this.room.removeAllListeners();
-		this.room.disconnect(true).catch(() => undefined);
+		await this.room.disconnect(true).catch(() => undefined);
+	}
+
+	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		this.close();
 		this.audioPlayer.dispose();
 		this.micTrack?.stop();
 		this.cameraTrack?.stop();

@@ -229,6 +229,41 @@ describe('MeetingMediaSession', () => {
 			await vi.waitFor(() => expect(room.connect).toHaveBeenCalledTimes(1));
 		});
 
+		test.each([DisconnectReason.SERVER_SHUTDOWN, DisconnectReason.CLIENT_INITIATED])(
+			'retries with a fresh token after a disconnect with reason %s that the session did not request',
+			async (reason) => {
+				await connectedSession();
+				room.state = ConnectionState.Disconnected;
+				room.emit(RoomEvent.Disconnected, reason);
+				expect(media()?.connectionState).toBe(MediaConnectionState.RECONNECTING);
+				await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+				await vi.waitFor(() => expect(room.connect).toHaveBeenCalledTimes(2));
+				expect(getMediaConnection).toHaveBeenCalledTimes(2);
+				await vi.waitFor(() =>
+					expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED)
+				);
+			}
+		);
+
+		test('keeps retrying on the backoff schedule while a restarted videoserver is down', async () => {
+			await connectedSession();
+			getMediaConnection
+				.mockRejectedValueOnce(new Error('424'))
+				.mockRejectedValueOnce(new Error('424'));
+			room.state = ConnectionState.Disconnected;
+			room.emit(RoomEvent.Disconnected, DisconnectReason.SERVER_SHUTDOWN);
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+			expect(getMediaConnection).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1] - 1);
+			expect(getMediaConnection).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(getMediaConnection).toHaveBeenCalledTimes(3);
+			expect(media()?.connectionState).toBe(MediaConnectionState.RECONNECTING);
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[2]);
+			await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
+			expect(room.connect).toHaveBeenCalledTimes(2);
+		});
+
 		test.each([
 			DisconnectReason.PARTICIPANT_REMOVED,
 			DisconnectReason.ROOM_DELETED,
@@ -268,6 +303,52 @@ describe('MeetingMediaSession', () => {
 			expect(microphone?.stop).toHaveBeenCalled();
 			expect(media()).toBeUndefined();
 			expect(room.listenerCount(RoomEvent.TrackSubscribed)).toBe(0);
+		});
+
+		test('close disconnects the room once and ignores the events of its own disconnection', async () => {
+			const created = await connectedSession();
+			await Promise.all([created.close(), created.close()]);
+			expect(room.disconnect).toHaveBeenCalledTimes(1);
+			expect(room.disconnect).toHaveBeenCalledWith(true);
+			expect(room.listenerCount(RoomEvent.Disconnected)).toBe(0);
+			expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED);
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
+			expect(room.connect).toHaveBeenCalledTimes(1);
+		});
+
+		test('close resolves once the room is disconnected', async () => {
+			const created = await connectedSession();
+			let disconnected = noop;
+			room.disconnect.mockImplementationOnce(
+				() =>
+					new Promise<void>((resolve) => {
+						disconnected = resolve;
+					})
+			);
+			const closed = vi.fn();
+			created.close().then(closed);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(closed).not.toHaveBeenCalled();
+			disconnected();
+			await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+		});
+
+		test('close during the first connection prevents any retry', async () => {
+			const created = createSession();
+			let rejectConnect: (reason: Error) => void = noop;
+			room.connect.mockImplementationOnce(
+				() =>
+					new Promise<void>((_resolve, reject) => {
+						rejectConnect = reject;
+					})
+			);
+			created.connect();
+			await vi.waitFor(() => expect(room.connect).toHaveBeenCalled());
+			await created.close();
+			rejectConnect(new Error('Client initiated disconnect'));
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
+			expect(room.connect).toHaveBeenCalledTimes(1);
+			expect(getMediaConnection).toHaveBeenCalledTimes(1);
 		});
 
 		test('dispose cancels a pending retry', async () => {

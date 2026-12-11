@@ -51,7 +51,6 @@ export const getConnectionQualityLevel = (
 	const isOwn = userId === store.session.id;
 	switch (media.connectionState) {
 		case MediaConnectionState.RECONNECTING:
-		case MediaConnectionState.DISCONNECTED:
 			return isOwn ? 'lost' : undefined;
 		case MediaConnectionState.CONNECTED: {
 			const quality = media.connectionQuality[userId];
