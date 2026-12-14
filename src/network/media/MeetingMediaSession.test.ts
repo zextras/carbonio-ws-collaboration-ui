@@ -265,6 +265,10 @@ describe('MeetingMediaSession', () => {
 		);
 
 		test('keeps retrying on the backoff schedule while a restarted videoserver is down', async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: false });
+			onTestFinished(() => {
+				vi.useFakeTimers({ shouldAdvanceTime: true });
+			});
 			await connectedSession();
 			getMediaConnection
 				.mockRejectedValueOnce(new Error('424'))
