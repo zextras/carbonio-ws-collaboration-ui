@@ -243,6 +243,38 @@ describe('MeetingMediaSession', () => {
 		});
 	});
 
+	describe('Initial media failures', () => {
+		test('mutes the microphone when the audio flag cannot be enabled', async () => {
+			updateAudioStreamStatus.mockRejectedValueOnce(new Error(controlledError));
+			await connectedSession({ enabled: true });
+			await vi.waitFor(() => expect(updateAudioStreamStatus).toHaveBeenCalledWith(meetingId, true));
+			await vi.waitFor(() => expect(localTrack(STREAM_TYPE.AUDIO)?.isMuted).toBe(true));
+			expect(updateAudioStreamStatus).toHaveBeenCalledTimes(1);
+		});
+
+		test('keeps the next microphone muted when the microphone cannot be acquired', async () => {
+			vi.spyOn(UserMediaManager, 'getAudioStream').mockRejectedValueOnce(
+				new Error(controlledError)
+			);
+			const created = await connectedSession({ enabled: true });
+			await created.switchMicrophone('mic2');
+			expect(localTrack(STREAM_TYPE.AUDIO)?.isMuted).toBe(true);
+			expect(publishedTrack(Track.Source.Microphone)).toBe(localTrack(STREAM_TYPE.AUDIO));
+			expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+		});
+
+		test('releases the camera when the video flag cannot be enabled', async () => {
+			updateMediaOffer.mockRejectedValueOnce(new Error(controlledError));
+			await connectedSession({ enabled: false }, { enabled: true });
+			await vi.waitFor(() =>
+				expect(updateMediaOffer).toHaveBeenCalledWith(meetingId, STREAM_TYPE.VIDEO, true)
+			);
+			await vi.waitFor(() => expect(localTrack(STREAM_TYPE.VIDEO)).toBeUndefined());
+			expect(publishedTrack(Track.Source.Camera)).toBeUndefined();
+			expect(updateMediaOffer).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('Connection lifecycle', () => {
 		test('reports reconnecting while LiveKit resumes the session', async () => {
 			await connectedSession();

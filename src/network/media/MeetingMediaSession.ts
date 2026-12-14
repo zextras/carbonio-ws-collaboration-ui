@@ -197,10 +197,13 @@ export default class MeetingMediaSession {
 					}
 					return undefined;
 				})
-				.catch((reason) => console.warn(reason)),
+				.catch((reason) => {
+					console.warn(reason);
+					this.muteMicrophone();
+				}),
 			this.initialVideo.enabled
 				? this.createCameraTrack(this.initialVideo.deviceId, getVideoStream)
-						.then(() => updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, true))
+						.then(() => this.offerCamera())
 						.catch((reason) => console.warn(reason))
 				: undefined
 		]);
@@ -447,13 +450,17 @@ export default class MeetingMediaSession {
 				await this.createCameraTrack(deviceId, acquire);
 				if (deviceId) useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
 			}
-			try {
-				await updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, true);
-			} catch (reason) {
-				await this.releaseCamera();
-				throw reason;
-			}
+			await this.offerCamera();
 		});
+	}
+
+	private async offerCamera(): Promise<void> {
+		try {
+			await updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, true);
+		} catch (reason) {
+			await this.releaseCamera();
+			throw reason;
+		}
 	}
 
 	stopVideo(): Promise<void> {
