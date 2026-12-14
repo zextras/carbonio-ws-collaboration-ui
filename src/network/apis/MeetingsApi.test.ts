@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { size } from 'lodash';
+import { noop, size } from 'lodash';
 
 import {
 	acceptWaitingUser,
@@ -19,6 +19,7 @@ import {
 	getWaitingList,
 	joinMeeting,
 	leaveMeeting,
+	leaveMeetingOnPageLeave,
 	leaveWaitingRoom,
 	listMeetings,
 	kickParticipant,
@@ -368,6 +369,47 @@ describe('Meetings API', () => {
 		// Check if store is correctly updated
 		const updatedStore = useStore.getState();
 		expect(updatedStore.rooms[temporaryRoom.id]).toBeDefined();
+	});
+
+	test('leaveMeeting closes the LiveKit room before posting the leave', async () => {
+		useStore.getState().meetingConnection(meetingMock.id);
+		const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+		let roomDisconnected = noop;
+		room.disconnect.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					roomDisconnected = resolve;
+				})
+		);
+
+		const leaving = leaveMeeting(meetingMock.id);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(room.disconnect).toHaveBeenCalledWith(true);
+		expect(mockFetchAPI).not.toHaveBeenCalledWith(
+			`meetings/${meetingMock.id}/leave`,
+			RequestType.POST
+		);
+
+		roomDisconnected();
+		await leaving;
+		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/leave`, RequestType.POST);
+		expect(useStore.getState().activeMeeting).toBeUndefined();
+	});
+
+	test('leaveMeetingOnPageLeave starts the LiveKit room close and the leave without waiting for the room', async () => {
+		useStore.getState().meetingConnection(meetingMock.id);
+		const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+		room.disconnect.mockImplementationOnce(() => new Promise<void>(noop));
+
+		const leaving = leaveMeetingOnPageLeave(meetingMock.id);
+		expect(room.disconnect).toHaveBeenCalledWith(true);
+		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/leave`, RequestType.POST);
+		expect(room.disconnect.mock.invocationCallOrder[0]).toBeLessThan(
+			mockFetchAPI.mock.invocationCallOrder[0]
+		);
+
+		await leaving;
+		expect(useStore.getState().activeMeeting).toBeUndefined();
 	});
 
 	test('stopMeeting is called correctly', async () => {
