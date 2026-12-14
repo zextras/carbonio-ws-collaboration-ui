@@ -85,7 +85,7 @@ describe('Meeting media selectors', () => {
 			expect(qualityOf(remoteUserId)).toBeUndefined();
 		});
 
-		test('every level is hidden after the server ended the media session', () => {
+		test('own level is lost and remote levels are hidden after a final disconnection', () => {
 			useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.CONNECTED);
 			useStore
 				.getState()
@@ -94,7 +94,7 @@ describe('Meeting media selectors', () => {
 				.getState()
 				.setMediaConnectionQuality(meetingId, remoteUserId, ConnectionQuality.Poor);
 			useStore.getState().setMediaConnectionState(meetingId, MediaConnectionState.DISCONNECTED);
-			expect(qualityOf(myUserId)).toBeUndefined();
+			expect(qualityOf(myUserId)).toBe('lost');
 			expect(qualityOf(remoteUserId)).toBeUndefined();
 		});
 
