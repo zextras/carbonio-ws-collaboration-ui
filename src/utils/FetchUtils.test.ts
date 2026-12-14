@@ -10,6 +10,8 @@ import { Mock } from 'vitest';
 import {
 	fetchAPI,
 	RequestType,
+	ResponseError,
+	responseStatus,
 	sendFileFetchAPI,
 	uploadFileFetchAPI,
 	wscApiVersionHeader
@@ -67,6 +69,17 @@ describe('FetchUtils', () => {
 		(global.fetch as Mock).mockResolvedValue(mockErrResp);
 
 		await expect(fetchAPI('test', RequestType.GET)).rejects.toThrow('status ko');
+	});
+
+	test('fetchApi rejection carries the response status', async () => {
+		(global.fetch as Mock).mockResolvedValue({ ok: false, status: 404 });
+		const reason = await fetchAPI('test', RequestType.GET).catch((error: unknown) => error);
+		expect(reason).toBeInstanceOf(ResponseError);
+		expect(responseStatus(reason)).toBe(404);
+	});
+
+	test('responseStatus is undefined for an error without a response', () => {
+		expect(responseStatus(new Error('network down'))).toBeUndefined();
 	});
 
 	test('Set correct version after version mismatch error', async () => {

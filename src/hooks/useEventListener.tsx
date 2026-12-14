@@ -47,7 +47,8 @@ export enum EventName {
 	MEETING_PARTICIPANT_RAISE_HAND = 'meetingParticipantRaiseHand',
 	MEETING_DECLINED = 'meetingDeclined',
 	MEETING_PARTICIPANT_KICKED = 'meetingParticipantKicked',
-	MEETING_MEDIA_ENDED = 'meetingMediaEnded'
+	MEETING_MEDIA_ENDED = 'meetingMediaEnded',
+	MEETING_OWN_LEFT = 'meetingOwnLeft'
 }
 
 export type NewMessageEvent = {
@@ -150,6 +151,11 @@ export type MeetingMediaEndedEvent = {
 	data: { meetingId: string; reason: MediaEndReason };
 };
 
+export type MeetingOwnLeftEvent = {
+	name: EventName.MEETING_OWN_LEFT;
+	data: MeetingLeftEvent;
+};
+
 type AppCustomEvent =
 	| NewMessageEvent
 	| IncomingMeetingEvent
@@ -170,7 +176,8 @@ type AppCustomEvent =
 	| MeetingParticipantRaiseHandEvent
 	| MeetingDeclinedUseEvent
 	| ParticipantKickedEvent
-	| MeetingMediaEndedEvent;
+	| MeetingMediaEndedEvent
+	| MeetingOwnLeftEvent;
 
 export const sendCustomEvent = (event: AppCustomEvent): void => {
 	window.dispatchEvent(new CustomEvent(event.name, { detail: event.data }));

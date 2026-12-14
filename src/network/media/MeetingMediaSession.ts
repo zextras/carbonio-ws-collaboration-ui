@@ -36,6 +36,7 @@ import {
 	ParticipantCallState
 } from '../../types/store/MeetingMediaTypes';
 import { RootStore } from '../../types/store/StoreTypes';
+import { responseStatus } from '../../utils/FetchUtils';
 import { MeetingSoundFeedback, sendAudioFeedback } from '../../utils/MeetingsUtils';
 import { getAudioStream, getScreenStream, getVideoStream } from '../../utils/UserMediaManager';
 import { getMediaConnection } from '../apis/MeetingsApi';
@@ -191,7 +192,7 @@ export default class MeetingMediaSession {
 		return useStore.getState().session.id ?? '';
 	}
 
-	private get closed(): boolean {
+	get closed(): boolean {
 		return this.closing !== undefined;
 	}
 
@@ -245,9 +246,16 @@ export default class MeetingMediaSession {
 		try {
 			const [iceServers, connection] = await Promise.all([
 				this.fetchIceServers(),
-				getMediaConnection(this.meetingId)
+				getMediaConnection(this.meetingId).catch((reason) => {
+					if (responseStatus(reason) === 404) return undefined;
+					throw reason;
+				})
 			]);
 			if (this.closed) return;
+			if (!connection) {
+				this.end(MediaEndReason.REMOVED);
+				return;
+			}
 			await this.room.connect(`wss://${window.location.host}${connection.path}`, connection.token, {
 				rtcConfig: { iceServers }
 			});
@@ -676,15 +684,19 @@ export default class MeetingMediaSession {
 		this.syncParticipant(this.room.localParticipant, false);
 		const endReason = reason === undefined ? undefined : FINAL_DISCONNECT_REASONS.get(reason);
 		if (endReason) {
-			store.setMediaConnectionState(this.meetingId, MediaConnectionState.DISCONNECTED);
-			sendCustomEvent({
-				name: EventName.MEETING_MEDIA_ENDED,
-				data: { meetingId: this.meetingId, reason: endReason }
-			});
+			this.end(endReason);
 			return;
 		}
 		this.scheduleRetry();
 	};
+
+	private end(reason: MediaEndReason): void {
+		useStore.getState().setMediaConnectionState(this.meetingId, MediaConnectionState.DISCONNECTED);
+		sendCustomEvent({
+			name: EventName.MEETING_MEDIA_ENDED,
+			data: { meetingId: this.meetingId, reason }
+		});
+	}
 
 	private readonly onTrackSubscribed = (
 		track: RemoteTrack,

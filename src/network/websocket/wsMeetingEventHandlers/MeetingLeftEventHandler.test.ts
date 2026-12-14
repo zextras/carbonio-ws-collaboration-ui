@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { MockInstance } from 'vitest';
+
 import { meetingLeftEventHandler } from './MeetingLeftEventHandler';
 import { EventName } from '../../../hooks/useEventListener';
 import useStore from '../../../store/Store';
@@ -49,6 +51,9 @@ const event: MeetingLeftEvent = {
 	userId: 'userId',
 	reason: MeetingLeftReason.LEFT
 };
+
+const dispatched = (spy: MockInstance<typeof window.dispatchEvent>): unknown[] =>
+	spy.mock.calls.map(([sent]) => ({ type: sent.type, detail: (sent as CustomEvent).detail }));
 
 beforeEach(() => {
 	const store = useStore.getState();
@@ -106,9 +111,53 @@ describe('meetingLeftEventHandler kick tests', () => {
 		expect(dispatchEvent).not.toHaveBeenCalled();
 	});
 
-	test('A custom event is not sent if I leave on my own', () => {
+	test('The kicked event is not sent if I leave on my own', () => {
 		const dispatchEvent = vi.spyOn(window, 'dispatchEvent');
 		meetingLeftEventHandler({ ...kickedEvent, reason: MeetingLeftReason.LEFT });
+		expect(dispatched(dispatchEvent)).toEqual([
+			{
+				type: EventName.MEETING_OWN_LEFT,
+				detail: { ...kickedEvent, reason: MeetingLeftReason.LEFT }
+			}
+		]);
+	});
+});
+
+describe('meetingLeftEventHandler own left tests', () => {
+	const ownLeftEvent: MeetingLeftEvent = { ...event, userId: 'myUserId' };
+
+	test.each([MeetingLeftReason.LEFT, undefined])(
+		'The own left event is sent when WSC reports me as left with reason %s from the active meeting',
+		(reason) => {
+			const dispatchEvent = vi.spyOn(window, 'dispatchEvent');
+			meetingLeftEventHandler({ ...ownLeftEvent, reason });
+			expect(dispatched(dispatchEvent)).toEqual([
+				{ type: EventName.MEETING_OWN_LEFT, detail: { ...ownLeftEvent, reason } }
+			]);
+		}
+	);
+
+	test('The own left event is not sent if I am not inside the meeting', () => {
+		useStore.getState().meetingDisconnection(meeting.id);
+		const dispatchEvent = vi.spyOn(window, 'dispatchEvent');
+		meetingLeftEventHandler(ownLeftEvent);
 		expect(dispatchEvent).not.toHaveBeenCalled();
+	});
+
+	test('The own left event is not sent when another participant leaves', () => {
+		const dispatchEvent = vi.spyOn(window, 'dispatchEvent');
+		meetingLeftEventHandler(event);
+		expect(dispatchEvent).not.toHaveBeenCalled();
+	});
+
+	test('The own left event is not sent when I am kicked', () => {
+		const dispatchEvent = vi.spyOn(window, 'dispatchEvent');
+		meetingLeftEventHandler({ ...ownLeftEvent, reason: MeetingLeftReason.KICKED });
+		expect(dispatched(dispatchEvent)).toEqual([
+			{
+				type: EventName.MEETING_PARTICIPANT_KICKED,
+				detail: { ...ownLeftEvent, reason: MeetingLeftReason.KICKED }
+			}
+		]);
 	});
 });

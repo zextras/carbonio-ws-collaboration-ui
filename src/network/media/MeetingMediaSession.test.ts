@@ -12,7 +12,7 @@ import {
 	RoomOptions,
 	Track
 } from 'livekit-client';
-import { noop } from 'lodash';
+import { noop, sum } from 'lodash';
 
 import MeetingMediaSession, {
 	HAND_RAISED_AT_ATTRIBUTE,
@@ -45,6 +45,7 @@ import {
 	ParticipantCallState
 } from '../../types/store/MeetingMediaTypes';
 import { AttributesList } from '../../types/store/SessionTypes';
+import { ResponseError } from '../../utils/FetchUtils';
 import * as UserMediaManager from '../../utils/UserMediaManager';
 import * as MeetingsApi from '../apis/MeetingsApi';
 
@@ -512,6 +513,64 @@ describe('MeetingMediaSession', () => {
 				expect(room.connect).toHaveBeenCalledTimes(1);
 			}
 		);
+
+		test('stops retrying and reports the removal when WSC no longer lists the participant', async () => {
+			await connectedSession();
+			const ended: unknown[] = [];
+			const listener = (event: Event): void => {
+				ended.push((event as CustomEvent).detail);
+			};
+			window.addEventListener(EventName.MEETING_MEDIA_ENDED, listener);
+			onTestFinished(() => window.removeEventListener(EventName.MEETING_MEDIA_ENDED, listener));
+			getMediaConnection
+				.mockResolvedValueOnce(mediaConnection)
+				.mockRejectedValueOnce(new ResponseError(404));
+			room.connect.mockRejectedValueOnce(new Error('could not establish signal connection'));
+			room.state = ConnectionState.Disconnected;
+			room.emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+			expect(ended).toEqual([]);
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1]);
+			await vi.waitFor(() =>
+				expect(ended).toEqual([{ meetingId, reason: MediaEndReason.REMOVED }])
+			);
+			expect(media()?.connectionState).toBe(MediaConnectionState.DISCONNECTED);
+			await vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS));
+			expect(getMediaConnection).toHaveBeenCalledTimes(3);
+			expect(room.connect).toHaveBeenCalledTimes(2);
+		});
+
+		test.each([403, 500, 502])(
+			'keeps retrying when the media connection answers %s',
+			async (status) => {
+				const ended = vi.fn();
+				window.addEventListener(EventName.MEETING_MEDIA_ENDED, ended);
+				onTestFinished(() => window.removeEventListener(EventName.MEETING_MEDIA_ENDED, ended));
+				getMediaConnection.mockRejectedValueOnce(new ResponseError(status));
+				createSession();
+				session?.connect();
+				await vi.waitFor(() =>
+					expect(media()?.connectionState).toBe(MediaConnectionState.RECONNECTING)
+				);
+				await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+				await vi.waitFor(() =>
+					expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED)
+				);
+				expect(ended).not.toHaveBeenCalled();
+			}
+		);
+
+		test('a 404 from the TURN credentials is not read as a removal', async () => {
+			const ended = vi.fn();
+			window.addEventListener(EventName.MEETING_MEDIA_ENDED, ended);
+			onTestFinished(() => window.removeEventListener(EventName.MEETING_MEDIA_ENDED, ended));
+			vi.mocked(TurnCredentials.fetchTurnIceServers).mockRejectedValueOnce(new ResponseError(404));
+			createSession();
+			session?.connect();
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+			await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
+			expect(ended).not.toHaveBeenCalled();
+		});
 
 		test('republishes the local tracks after a new connection', async () => {
 			await connectedSession();

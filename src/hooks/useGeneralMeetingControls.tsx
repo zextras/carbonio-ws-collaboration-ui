@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { CreateSnackbarFn, useSnackbar } from '@zextras/carbonio-design-system';
-import { filter, find, findKey, maxBy, noop, size } from 'lodash';
+import { filter, find, findKey, maxBy, noop, size, some } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
 import useEventListener, { EventName, MeetingMediaEndedEvent } from './useEventListener';
@@ -29,6 +29,7 @@ import useStore from '../store/Store';
 import { STREAM_TYPE } from '../types/store/ActiveMeetingTypes';
 import { MediaConnectionState, MediaEndReason } from '../types/store/MeetingMediaTypes';
 import { RoomType } from '../types/store/RoomTypes';
+import { responseStatus } from '../utils/FetchUtils';
 
 const useGeneralMeetingControls = (meetingId: string): void => {
 	const [t] = useTranslation();
@@ -162,6 +163,9 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 				case MediaEndReason.CLASHED:
 					showInfoPage(PAGE_INFO_TYPE.ALREADY_ACTIVE_MEETING_SESSION);
 					break;
+				case MediaEndReason.REMOVED:
+					showInfoPage(PAGE_INFO_TYPE.GENERAL_ERROR);
+					break;
 				default:
 					break;
 			}
@@ -169,6 +173,30 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 		[kickedInfoPage, meetingId, showInfoPage]
 	);
 	useEventListener(EventName.MEETING_MEDIA_ENDED, meetingMediaEndedHandler);
+
+	const isLeavingMeeting = useCallback((): boolean => {
+		const { activeMeeting } = useStore.getState();
+		return activeMeeting?.meetingId !== meetingId || activeMeeting.mediaSession.closed;
+	}, [meetingId]);
+
+	// A clash also reports the user as left, so leave only when WSC no longer lists the user
+	const meetingOwnLeftHandler = useCallback(() => {
+		if (isLeavingMeeting()) return;
+		const showRemovedPage = (): void => {
+			if (!isLeavingMeeting()) showInfoPage(PAGE_INFO_TYPE.GENERAL_ERROR);
+		};
+		getMeetingByMeetingId(meetingId)
+			.then((meeting) => {
+				const myId = useStore.getState().session.id;
+				const listed = some(meeting.participants, ({ userId }) => userId === myId);
+				if (meeting.active && !listed) showRemovedPage();
+			})
+			.catch((reason) => {
+				const status = responseStatus(reason);
+				if (status === 403 || status === 404) showRemovedPage();
+			});
+	}, [isLeavingMeeting, meetingId, showInfoPage]);
+	useEventListener(EventName.MEETING_OWN_LEFT, meetingOwnLeftHandler);
 
 	// Redirect to info page when callee declines the call
 	const meetingDeclinedHandler = useCallback(() => {

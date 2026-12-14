@@ -22,10 +22,12 @@ import { meetingLeftEventHandler } from '../network/websocket/wsMeetingEventHand
 import { meetingParticipantClashedEventHandler } from '../network/websocket/wsMeetingEventHandlers/MeetingParticipantClashedEventHandler';
 import { meetingStoppedEventHandler } from '../network/websocket/wsMeetingEventHandlers/MeetingStoppedEventHandler';
 import { getMockRoom, MockLiveKitRoom } from '../tests/createLiveKitMock';
+import { MeetingBe } from '../types/network/models/meetingBeTypes';
 import { WsEventType } from '../types/network/websocket/wsEvents';
 import { MeetingLeftReason } from '../types/network/websocket/wsMeetingEvents';
 import { MediaConnectionState, MediaEndReason } from '../types/store/MeetingMediaTypes';
 import { RoomType } from '../types/store/RoomTypes';
+import { ResponseError } from '../utils/FetchUtils';
 
 const meeting = createMockMeeting({ participants: [createMockParticipants({ userId: 'userId' })] });
 const sentDate = '2022-01-01T00:00:00.000Z';
@@ -300,5 +302,238 @@ describe('useGeneralMeetingControl hook', () => {
 		await act(() => vi.advanceTimersByTimeAsync(0));
 		expect(mockGoToInfoPage).not.toHaveBeenCalled();
 		expect(useStore.getState().activeMeeting?.meetingId).toBe(meeting.id);
+	});
+
+	describe('Removal by WSC', () => {
+		const meetingWithoutMe: MeetingBe = { ...meeting, participants: [] };
+
+		const sendOwnLeft = (): void =>
+			meetingLeftEventHandler({
+				type: WsEventType.MEETING_PARTICIPANT_LEFT,
+				sentDate,
+				meetingId: meeting.id,
+				userId: 'userId',
+				reason: MeetingLeftReason.LEFT
+			});
+
+		const sendClashed = (): void =>
+			meetingParticipantClashedEventHandler({
+				type: WsEventType.MEETING_PARTICIPANT_CLASHED,
+				sentDate,
+				meetingId: meeting.id
+			});
+
+		const loseLiveKit = (room: MockLiveKitRoom): void => {
+			Object.assign(room, { state: ConnectionState.Disconnected });
+			room.emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+		};
+
+		const mountControls = (): void => {
+			renderHook(() => useGeneralMeetingControls(meeting.id), { wrapper: ProvidersWrapper });
+		};
+
+		const expectDisposed = (room: MockLiveKitRoom): void => {
+			expect(useStore.getState().activeMeeting).toBeUndefined();
+			expect(useStore.getState().meetingMedia).toBeUndefined();
+			expect(room.disconnect).toHaveBeenCalledWith(true);
+			expect(room.listenerCount(RoomEvent.Disconnected)).toBe(0);
+		};
+
+		test('With the events socket up, the left event of a removed user shows the general error page once', async () => {
+			const room = await connectMediaSession();
+			const getMeeting = vi.spyOn(api, 'getMeetingByMeetingId').mockResolvedValue(meetingWithoutMe);
+			mountControls();
+			room.connect.mockRejectedValue(new Error('could not establish signal connection'));
+			act(() => loseLiveKit(room));
+			await act(() => vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]));
+			expect(room.connect).toHaveBeenCalledTimes(2);
+
+			act(() => sendOwnLeft());
+			await waitFor(() =>
+				expect(mockGoToInfoPage).toHaveBeenCalledExactlyOnceWith(PAGE_INFO_TYPE.GENERAL_ERROR)
+			);
+			expect(getMeeting).toHaveBeenCalledWith(meeting.id);
+			expectDisposed(room);
+
+			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
+			expect(room.connect).toHaveBeenCalledTimes(2);
+			expect(mockGoToInfoPage).toHaveBeenCalledOnce();
+		});
+
+		test('With the events socket down, a 404 from the media connection shows the general error page once', async () => {
+			const room = await connectMediaSession();
+			const getMeeting = vi.spyOn(api, 'getMeetingByMeetingId').mockResolvedValue(meetingWithoutMe);
+			mountControls();
+			act(() => useStore.getState().setWebsocketStatus(false));
+			vi.mocked(api.getMediaConnection).mockRejectedValue(new ResponseError(404));
+			act(() => loseLiveKit(room));
+			await act(() => vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]));
+
+			await waitFor(() =>
+				expect(mockGoToInfoPage).toHaveBeenCalledExactlyOnceWith(PAGE_INFO_TYPE.GENERAL_ERROR)
+			);
+			expectDisposed(room);
+
+			act(() => useStore.getState().setWebsocketStatus(true));
+			act(() => sendOwnLeft());
+			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
+			expect(mockGoToInfoPage).toHaveBeenCalledOnce();
+			expect(api.getMediaConnection).toHaveBeenCalledTimes(2);
+			expect(room.connect).toHaveBeenCalledTimes(1);
+			expect(getMeeting).toHaveBeenCalledOnce();
+		});
+
+		test('A removed user of a virtual room, who can no longer read the meeting, sees the general error page', async () => {
+			useStore
+				.getState()
+				.addRooms([createMockRoom({ id: meeting.roomId, type: RoomType.TEMPORARY })]);
+			const room = await connectMediaSession();
+			vi.spyOn(api, 'getMeetingByMeetingId').mockRejectedValue(new ResponseError(403));
+			mountControls();
+			act(() => sendOwnLeft());
+			await waitFor(() =>
+				expect(mockGoToInfoPage).toHaveBeenCalledExactlyOnceWith(PAGE_INFO_TYPE.GENERAL_ERROR)
+			);
+			expectDisposed(room);
+		});
+
+		test.each([
+			{ name: 'cannot be reached', failure: new Error('network down') },
+			{ name: 'answers 500', failure: new ResponseError(500) }
+		])(
+			'The meeting continues when the left event comes and the meeting check $name',
+			async ({ failure }) => {
+				const room = await connectMediaSession();
+				vi.spyOn(api, 'getMeetingByMeetingId').mockRejectedValue(failure);
+				mountControls();
+				act(() => sendOwnLeft());
+				await act(() => vi.advanceTimersByTimeAsync(0));
+				expect(mockGoToInfoPage).not.toHaveBeenCalled();
+				expect(useStore.getState().activeMeeting?.meetingId).toBe(meeting.id);
+				expect(room.disconnect).not.toHaveBeenCalled();
+			}
+		);
+
+		test('A left event is not read as a removal when WSC reports the meeting as stopped', async () => {
+			await connectMediaSession();
+			vi.spyOn(api, 'getMeetingByMeetingId').mockResolvedValue({
+				...meetingWithoutMe,
+				active: false
+			});
+			mountControls();
+			act(() => sendOwnLeft());
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			expect(mockGoToInfoPage).not.toHaveBeenCalledWith(PAGE_INFO_TYPE.GENERAL_ERROR);
+		});
+
+		test.each([
+			{ name: 'the clash event comes before the left event', events: [sendClashed, sendOwnLeft] },
+			{ name: 'the left event comes before the clash event', events: [sendOwnLeft, sendClashed] }
+		])('The old tab of a clash shows the clash page once when $name', async ({ events }) => {
+			const room = await connectMediaSession();
+			vi.spyOn(api, 'getMeetingByMeetingId').mockResolvedValue(meeting);
+			mountControls();
+			events.forEach((send) => act(() => send()));
+			await waitFor(() =>
+				expect(mockGoToInfoPage).toHaveBeenCalledWith(PAGE_INFO_TYPE.ALREADY_ACTIVE_MEETING_SESSION)
+			);
+			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
+			expect(mockGoToInfoPage).toHaveBeenCalledOnce();
+			expectDisposed(room);
+		});
+
+		test('The old tab of a clash shows the clash page once when the left event comes before LiveKit', async () => {
+			const room = await connectMediaSession();
+			vi.spyOn(api, 'getMeetingByMeetingId').mockResolvedValue(meeting);
+			mountControls();
+			act(() => sendOwnLeft());
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			act(() => disconnectFromLiveKit(room, DisconnectReason.DUPLICATE_IDENTITY));
+			await waitFor(() =>
+				expect(mockGoToInfoPage).toHaveBeenCalledExactlyOnceWith(
+					PAGE_INFO_TYPE.ALREADY_ACTIVE_MEETING_SESSION
+				)
+			);
+			expectDisposed(room);
+		});
+
+		test('The new tab of a clash stays in the meeting when the old session is reported as left', async () => {
+			const room = await connectMediaSession();
+			const getMeeting = vi.spyOn(api, 'getMeetingByMeetingId').mockResolvedValue(meeting);
+			mountControls();
+			act(() => sendOwnLeft());
+			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
+			expect(getMeeting).toHaveBeenCalledWith(meeting.id);
+			expect(mockGoToInfoPage).not.toHaveBeenCalled();
+			expect(useStore.getState().activeMeeting?.meetingId).toBe(meeting.id);
+			expect(useStore.getState().meetingMedia?.connectionState).toBe(
+				MediaConnectionState.CONNECTED
+			);
+			expect(room.disconnect).not.toHaveBeenCalled();
+		});
+
+		test('A left event that comes while the user is leaving does not show the general error page', async () => {
+			await connectMediaSession();
+			const getMeeting = vi.spyOn(api, 'getMeetingByMeetingId').mockResolvedValue(meetingWithoutMe);
+			let answerLeave: (response: Response) => void = noop;
+			vi.mocked(fetch).mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						answerLeave = resolve;
+					})
+			);
+			mountControls();
+			const leaving = api.leaveMeeting(meeting.id);
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			act(() => sendOwnLeft());
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			answerLeave({ ok: true, headers: new Headers() } as Response);
+			await act(() => leaving);
+			expect(getMeeting).not.toHaveBeenCalled();
+			expect(mockGoToInfoPage).not.toHaveBeenCalled();
+			expect(useStore.getState().activeMeeting).toBeUndefined();
+		});
+
+		test('A meeting check still running when the user starts leaving does not show the general error page', async () => {
+			await connectMediaSession();
+			let answerCheck: (checked: MeetingBe) => void = noop;
+			vi.spyOn(api, 'getMeetingByMeetingId').mockImplementation(
+				() =>
+					new Promise((resolve) => {
+						answerCheck = resolve;
+					})
+			);
+			mountControls();
+			act(() => sendOwnLeft());
+			const leaving = api.leaveMeeting(meeting.id);
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			answerCheck(meetingWithoutMe);
+			await act(() => leaving);
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			expect(mockGoToInfoPage).not.toHaveBeenCalled();
+		});
+
+		test('A LiveKit rejoin that succeeds before WSC removes the user keeps the meeting', async () => {
+			const room = await connectMediaSession();
+			const getMeeting = vi.spyOn(api, 'getMeetingByMeetingId');
+			mountControls();
+			room.connect.mockRejectedValueOnce(new Error('could not establish signal connection'));
+			act(() => loseLiveKit(room));
+			await act(() => vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]));
+			expect(useStore.getState().meetingMedia?.connectionState).toBe(
+				MediaConnectionState.RECONNECTING
+			);
+			await act(() => vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1]));
+			await waitFor(() =>
+				expect(useStore.getState().meetingMedia?.connectionState).toBe(
+					MediaConnectionState.CONNECTED
+				)
+			);
+			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
+			expect(room.connect).toHaveBeenCalledTimes(3);
+			expect(mockGoToInfoPage).not.toHaveBeenCalled();
+			expect(getMeeting).not.toHaveBeenCalled();
+			expect(useStore.getState().activeMeeting?.meetingId).toBe(meeting.id);
+		});
 	});
 });

@@ -18,7 +18,8 @@ export enum MediaConnectionState {
 export enum MediaEndReason {
 	KICKED = 'kicked',
 	STOPPED = 'stopped',
-	CLASHED = 'clashed'
+	CLASHED = 'clashed',
+	REMOVED = 'removed'
 }
 
 export type ConnectionQualityLevel = 'good' | 'fair' | 'poor' | 'lost';
