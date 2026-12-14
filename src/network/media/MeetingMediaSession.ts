@@ -30,6 +30,7 @@ import { getParticipantAudioStatus } from '../../store/selectors/MeetingSelector
 import useStore from '../../store/Store';
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import { MediaConnectionState } from '../../types/store/MeetingMediaTypes';
+import { RootStore } from '../../types/store/StoreTypes';
 import { getAudioStream, getScreenStream, getVideoStream } from '../../utils/UserMediaManager';
 import { getMediaConnection, updateAudioStreamStatus, updateMediaOffer } from '../apis/MeetingsApi';
 
@@ -174,6 +175,17 @@ export default class MeetingMediaSession {
 		return !!track && this.room.localParticipant.getTrackPublication(track.source)?.track === track;
 	}
 
+	private updateStore(update: (store: RootStore) => void): void {
+		if (!this.disposed) update(useStore.getState());
+	}
+
+	private updateFlag(type: STREAM_TYPE, enabled: boolean): Promise<unknown> {
+		if (this.closed) return Promise.resolve();
+		return type === STREAM_TYPE.AUDIO
+			? updateAudioStreamStatus(this.meetingId, enabled)
+			: updateMediaOffer(this.meetingId, type, enabled);
+	}
+
 	private storeLocalTrack(type: STREAM_TYPE, track: LocalTrack | undefined): void {
 		if (this.disposed) return;
 		const store = useStore.getState();
@@ -193,7 +205,7 @@ export default class MeetingMediaSession {
 			this.createMicrophoneTrack(this.initialAudio.deviceId)
 				.then(() => {
 					if (this.initialAudio.enabled && !this.micMuted) {
-						return updateAudioStreamStatus(this.meetingId, true);
+						return this.updateFlag(STREAM_TYPE.AUDIO, true);
 					}
 					return undefined;
 				})
@@ -321,7 +333,8 @@ export default class MeetingMediaSession {
 			return;
 		}
 		await this.setMicrophoneSource(firstTrack(stream, 'audio'));
-		useStore.getState().setLocalStreams(STREAM_TYPE.AUDIO, stream);
+		if (this.disposed) stopStream(stream);
+		this.updateStore((store) => store.setLocalStreams(STREAM_TYPE.AUDIO, stream));
 	}
 
 	private async setMicrophoneSource(mediaStreamTrack: MediaStreamTrack): Promise<void> {
@@ -356,7 +369,7 @@ export default class MeetingMediaSession {
 		const track = this.micTrack;
 		this.micTrack = undefined;
 		track?.stop();
-		useStore.getState().removeLocalStreams(STREAM_TYPE.AUDIO);
+		this.updateStore((store) => store.removeLocalStreams(STREAM_TYPE.AUDIO));
 		this.storeLocalTrack(STREAM_TYPE.AUDIO, undefined);
 	}
 
@@ -365,7 +378,7 @@ export default class MeetingMediaSession {
 			!this.micMuted ||
 			getParticipantAudioStatus(useStore.getState(), this.meetingId, this.myUserId);
 		this.muteMicrophone();
-		return wasOn ? updateAudioStreamStatus(this.meetingId, false) : Promise.resolve();
+		return wasOn ? this.updateFlag(STREAM_TYPE.AUDIO, false) : Promise.resolve();
 	}
 
 	private onMicrophoneEnded(mediaStreamTrack: MediaStreamTrack): void {
@@ -393,7 +406,7 @@ export default class MeetingMediaSession {
 	switchMicrophone(deviceId: string): Promise<void> {
 		return this.enqueue(async () => {
 			await this.createMicrophoneTrack(deviceId);
-			useStore.getState().setSelectedDeviceId(STREAM_TYPE.AUDIO, deviceId);
+			this.updateStore((store) => store.setSelectedDeviceId(STREAM_TYPE.AUDIO, deviceId));
 		});
 	}
 
@@ -410,7 +423,7 @@ export default class MeetingMediaSession {
 		this.cameraStream = stream;
 		this.cameraTrack = track;
 		this.watchCamera(stream);
-		useStore.getState().setLocalStreams(STREAM_TYPE.VIDEO, stream);
+		this.updateStore((store) => store.setLocalStreams(STREAM_TYPE.VIDEO, stream));
 		this.storeLocalTrack(STREAM_TYPE.VIDEO, track);
 		await this.publishWhenConnected(track, CAMERA_OPTIONS).catch(async (reason) => {
 			await this.releaseCamera();
@@ -435,9 +448,10 @@ export default class MeetingMediaSession {
 		await this.unpublish(track).catch((reason) => console.warn(reason));
 		track?.stop();
 		stopStream(stream);
-		const store = useStore.getState();
-		store.removeLocalStreams(STREAM_TYPE.VIDEO);
-		store.removeBackgroundStream();
+		this.updateStore((store) => {
+			store.removeLocalStreams(STREAM_TYPE.VIDEO);
+			store.removeBackgroundStream();
+		});
 		this.storeLocalTrack(STREAM_TYPE.VIDEO, undefined);
 	}
 
@@ -448,7 +462,9 @@ export default class MeetingMediaSession {
 		return this.enqueue(async () => {
 			if (!this.cameraTrack) {
 				await this.createCameraTrack(deviceId, acquire);
-				if (deviceId) useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
+				if (deviceId) {
+					this.updateStore((store) => store.setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId));
+				}
 			}
 			await this.offerCamera();
 		});
@@ -456,7 +472,7 @@ export default class MeetingMediaSession {
 
 	private async offerCamera(): Promise<void> {
 		try {
-			await updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, true);
+			await this.updateFlag(STREAM_TYPE.VIDEO, true);
 		} catch (reason) {
 			await this.releaseCamera();
 			throw reason;
@@ -466,7 +482,7 @@ export default class MeetingMediaSession {
 	stopVideo(): Promise<void> {
 		return this.enqueue(async () => {
 			await this.releaseCamera();
-			await updateMediaOffer(this.meetingId, STREAM_TYPE.VIDEO, false);
+			await this.updateFlag(STREAM_TYPE.VIDEO, false);
 		});
 	}
 
@@ -489,7 +505,7 @@ export default class MeetingMediaSession {
 	switchCamera(deviceId: string): Promise<void> {
 		return this.enqueue(async () => {
 			if (!this.cameraTrack) {
-				useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
+				this.updateStore((store) => store.setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId));
 				return;
 			}
 			const stream = await getVideoStream(deviceId);
@@ -511,9 +527,10 @@ export default class MeetingMediaSession {
 			this.cameraStream = stream;
 			this.watchCamera(stream);
 			stopStream(previousStream);
-			const store = useStore.getState();
-			store.setLocalStreams(STREAM_TYPE.VIDEO, stream);
-			store.setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
+			this.updateStore((store) => {
+				store.setLocalStreams(STREAM_TYPE.VIDEO, stream);
+				store.setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId);
+			});
 		});
 	}
 
@@ -543,11 +560,11 @@ export default class MeetingMediaSession {
 			});
 			this.screenTrack = track;
 			this.screenStream = stream;
-			useStore.getState().setLocalStreams(STREAM_TYPE.SCREEN, stream);
+			this.updateStore((store) => store.setLocalStreams(STREAM_TYPE.SCREEN, stream));
 			this.storeLocalTrack(STREAM_TYPE.SCREEN, track);
 			try {
 				await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS);
-				await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, true);
+				await this.updateFlag(STREAM_TYPE.SCREEN, true);
 			} catch (reason) {
 				await this.releaseScreenShare();
 				throw reason;
@@ -561,14 +578,14 @@ export default class MeetingMediaSession {
 		this.screenStream = undefined;
 		await this.unpublish(track).catch((reason) => console.warn(reason));
 		track?.stop();
-		useStore.getState().removeLocalStreams(STREAM_TYPE.SCREEN);
+		this.updateStore((store) => store.removeLocalStreams(STREAM_TYPE.SCREEN));
 		this.storeLocalTrack(STREAM_TYPE.SCREEN, undefined);
 	}
 
 	stopScreenShare(): Promise<void> {
 		return this.enqueue(async () => {
 			await this.releaseScreenShare();
-			await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, false);
+			await this.updateFlag(STREAM_TYPE.SCREEN, false);
 		});
 	}
 

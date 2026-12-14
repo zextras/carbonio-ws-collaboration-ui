@@ -275,6 +275,112 @@ describe('MeetingMediaSession', () => {
 		});
 	});
 
+	describe('After close', () => {
+		const deferredStream = (): {
+			acquire: () => Promise<MediaStream>;
+			grant: (stream: MediaStream) => void;
+		} => {
+			let grant: (stream: MediaStream) => void = noop;
+			const pending = new Promise<MediaStream>((resolve) => {
+				grant = resolve;
+			});
+			return { acquire: () => pending, grant: (stream) => grant(stream) };
+		};
+
+		const startNextMeeting = (): void => {
+			useStore.getState().meetingConnection(meetingId);
+			onTestFinished(() => useStore.getState().meetingDisconnection(meetingId));
+		};
+
+		test('a leave during the microphone prompt does not turn the audio flag on', async () => {
+			const prompt = deferredStream();
+			const getAudioStream = vi
+				.spyOn(UserMediaManager, 'getAudioStream')
+				.mockImplementationOnce(prompt.acquire);
+			const created = createSession({ enabled: true });
+			created.connect();
+			await vi.waitFor(() => expect(getAudioStream).toHaveBeenCalled());
+			await created.close();
+			const capture = createMockMediaStream([createMockMediaStreamTrack('audio')]);
+			prompt.grant(capture);
+			await created.switchCamera('cam2');
+			expect(capture.getAudioTracks()[0].stop).toHaveBeenCalled();
+			expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+		});
+
+		test('a leave during the camera prompt does not turn the video flag on', async () => {
+			const prompt = deferredStream();
+			const getVideoStream = vi
+				.spyOn(UserMediaManager, 'getVideoStream')
+				.mockImplementationOnce(prompt.acquire);
+			const created = createSession({ enabled: false }, { enabled: true });
+			created.connect();
+			await vi.waitFor(() => expect(getVideoStream).toHaveBeenCalled());
+			await created.close();
+			const capture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			prompt.grant(capture);
+			await created.switchCamera('cam2');
+			expect(capture.getVideoTracks()[0].stop).toHaveBeenCalled();
+			expect(updateMediaOffer).not.toHaveBeenCalled();
+		});
+
+		test('startVideo completed after close does not turn the video flag on', async () => {
+			const created = await connectedSession();
+			const prompt = deferredStream();
+			const starting = created.startVideo(undefined, prompt.acquire);
+			await created.close();
+			prompt.grant(createMockMediaStream([createMockMediaStreamTrack('video')]));
+			await starting;
+			expect(updateMediaOffer).not.toHaveBeenCalled();
+		});
+
+		test('a microphone switch completed after dispose does not touch the next meeting', async () => {
+			const created = await connectedSession({ enabled: true });
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Microphone)).toBeDefined());
+			const microphone = localTrack(STREAM_TYPE.AUDIO)!;
+			let replaced: () => void = noop;
+			microphone.replaceTrack.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						replaced = (): void => resolve(microphone);
+					})
+			);
+			const newCapture = createMockMediaStream([createMockMediaStreamTrack('audio')]);
+			vi.spyOn(UserMediaManager, 'getAudioStream').mockResolvedValueOnce(newCapture);
+			const switching = created.switchMicrophone('mic2');
+			await vi.waitFor(() => expect(microphone.replaceTrack).toHaveBeenCalled());
+			created.dispose();
+			startNextMeeting();
+			replaced();
+			await switching;
+			const localStreams = useStore.getState().activeMeeting?.localStreams;
+			expect(localStreams?.[STREAM_TYPE.AUDIO]).toBeUndefined();
+			expect(localStreams?.selectedAudioDeviceId).toBeUndefined();
+			expect(newCapture.getAudioTracks()[0].stop).toHaveBeenCalled();
+		});
+
+		test('a camera released after dispose does not remove the camera of the next meeting', async () => {
+			const created = await connectedSession();
+			let rejectOffer: (reason: Error) => void = noop;
+			updateMediaOffer.mockImplementationOnce(
+				() =>
+					new Promise((_resolve, reject) => {
+						rejectOffer = reject;
+					})
+			);
+			const starting = created.startVideo();
+			await vi.waitFor(() => expect(updateMediaOffer).toHaveBeenCalled());
+			created.dispose();
+			startNextMeeting();
+			const nextCamera = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			useStore.getState().setLocalStreams(STREAM_TYPE.VIDEO, nextCamera);
+			rejectOffer(new Error(controlledError));
+			await expect(starting).rejects.toThrow(controlledError);
+			expect(useStore.getState().activeMeeting?.localStreams[STREAM_TYPE.VIDEO]).toBe(nextCamera);
+			expect(nextCamera.getVideoTracks()[0].stop).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('Connection lifecycle', () => {
 		test('reports reconnecting while LiveKit resumes the session', async () => {
 			await connectedSession();
