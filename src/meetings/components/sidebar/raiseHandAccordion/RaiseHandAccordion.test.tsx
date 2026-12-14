@@ -123,9 +123,10 @@ describe('Snackbar notifications', () => {
 		});
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: undefined });
 			sendCustomEvent({
-				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
-				data: { userId: user2.id, raised: false, loweredByModerator: true }
+				name: EventName.MEMBER_HAND_LOWERED,
+				data: { moderatorId: user1.id }
 			});
 		});
 		expect(screen.getByText(/A moderator lowered your hand/i)).toBeInTheDocument();
@@ -139,20 +140,23 @@ describe('Snackbar notifications', () => {
 		});
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: undefined });
 			sendCustomEvent({
 				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
-				data: { userId: user2.id, raised: false, loweredByModerator: false }
+				data: { userId: user2.id, raised: false }
 			});
 		});
 		expect(screen.queryByText(/A moderator lowered your hand/i)).not.toBeInTheDocument();
 	});
 
-	test("doesn't show the moderator snackbar when a moderator lowers someone else's hand", () => {
+	test("doesn't show the moderator snackbar when someone else's hand is lowered", () => {
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: undefined });
 			sendCustomEvent({
 				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
-				data: { userId: user2.id, raised: false, loweredByModerator: true }
+				data: { userId: user2.id, raised: false }
 			});
 		});
 		expect(screen.queryByText(/A moderator lowered your hand/i)).not.toBeInTheDocument();

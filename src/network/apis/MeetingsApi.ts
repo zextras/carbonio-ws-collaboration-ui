@@ -211,12 +211,8 @@ export const raiseHand = (
 	meetingId: string,
 	value: boolean,
 	userToModerate?: string
-): Promise<Response> => {
-	if (!value && !userToModerate) {
-		useStore.getState().activeMeeting?.mediaSession.expectOwnHandLowered();
-	}
-	return fetchAPI(`meetings/${meetingId}/hand`, RequestType.PUT, { raised: value, userToModerate });
-};
+): Promise<Response> =>
+	fetchAPI(`meetings/${meetingId}/hand`, RequestType.PUT, { raised: value, userToModerate });
 
 export const createGuestAccount = (
 	name: string

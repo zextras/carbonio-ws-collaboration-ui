@@ -150,8 +150,6 @@ export default class MeetingMediaSession {
 
 	private screenStream: MediaStream | undefined;
 
-	private ownHandLowerRequested = false;
-
 	constructor(
 		meetingId: string,
 		initialAudio: InitialMediaSettings = { enabled: false },
@@ -767,11 +765,9 @@ export default class MeetingMediaSession {
 				sendAudioFeedback(MeetingSoundFeedback.NEW_HAND_RAISED);
 			}
 		} else if (!next.handRaisedAt && previous?.handRaisedAt) {
-			const loweredByModerator = isLocal && !this.ownHandLowerRequested;
-			if (isLocal) this.ownHandLowerRequested = false;
 			sendCustomEvent({
 				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
-				data: { userId, raised: false, loweredByModerator }
+				data: { userId, raised: false }
 			});
 		}
 	}
@@ -783,10 +779,6 @@ export default class MeetingMediaSession {
 	private syncAllParticipants(): void {
 		this.syncParticipant(this.room.localParticipant, false);
 		this.room.remoteParticipants.forEach((participant) => this.syncParticipant(participant, false));
-	}
-
-	expectOwnHandLowered(): void {
-		this.ownHandLowerRequested = true;
 	}
 
 	private readonly onPublicationChanged = (
@@ -810,9 +802,15 @@ export default class MeetingMediaSession {
 	): void => {
 		if (topic !== MODERATION_TOPIC || participant) return;
 		const message = parseModeration(payload);
-		if (message.type !== 'microphoneMuted') return;
-		this.muteMicrophone();
-		sendCustomEvent({ name: EventName.MEMBER_MUTED, data: { moderatorId: message.moderatorId } });
+		if (message.type === 'microphoneMuted') {
+			this.muteMicrophone();
+			sendCustomEvent({ name: EventName.MEMBER_MUTED, data: { moderatorId: message.moderatorId } });
+		} else if (message.type === 'handLowered') {
+			sendCustomEvent({
+				name: EventName.MEMBER_HAND_LOWERED,
+				data: { moderatorId: message.moderatorId }
+			});
+		}
 	};
 
 	private readonly onParticipantDisconnected = (participant: RemoteParticipant): void => {

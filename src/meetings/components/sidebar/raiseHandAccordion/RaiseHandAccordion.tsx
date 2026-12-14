@@ -75,26 +75,26 @@ const RaiseHandAccordion: FC<RaiseHandAccordionProps> = ({ meetingId }) => {
 
 	const handleRaiseHandEvent = useCallback(
 		(event: CustomEvent<MeetingParticipantRaiseHandEvent['data']> | undefined) => {
-			const { raised, userId, loweredByModerator } = event?.detail ?? {};
+			const { raised, userId } = event?.detail ?? {};
 			const isSomeoneElseRaising = raised && amIModerator && userId !== myUserId;
-			const isMyHandLoweredByModerator = !raised && userId === myUserId && loweredByModerator;
 
 			if (isSomeoneElseRaising) setSomeoneRaisedHandSnackbar(true);
-
-			if (isMyHandLoweredByModerator) {
-				createSnackbar({
-					key: new Date().toLocaleString(),
-					severity: 'info',
-					label: handLoweredLabel,
-					hideButton: true,
-					autoHideTimeout: 3000
-				});
-			}
 		},
-		[amIModerator, createSnackbar, handLoweredLabel, myUserId]
+		[amIModerator, myUserId]
 	);
 
+	const handleHandLoweredByModerator = useCallback(() => {
+		createSnackbar({
+			key: new Date().toLocaleString(),
+			severity: 'info',
+			label: handLoweredLabel,
+			hideButton: true,
+			autoHideTimeout: 3000
+		});
+	}, [createSnackbar, handLoweredLabel]);
+
 	useEventListener(EventName.MEETING_PARTICIPANT_RAISE_HAND, handleRaiseHandEvent);
+	useEventListener(EventName.MEMBER_HAND_LOWERED, handleHandLoweredByModerator);
 
 	const toggleAccordionStatus = useCallback(
 		() => setMeetingSidebarStatus(MeetingAccordionType.RAISE_HAND, !accordionStatus),

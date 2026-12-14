@@ -31,6 +31,7 @@ export enum EventName {
 	INCOMING_MEETING = 'incomingMeeting',
 	REMOVED_MEETING_NOTIFICATION = 'removedMeetingNotification',
 	MEMBER_MUTED = 'memberMuted',
+	MEMBER_HAND_LOWERED = 'memberHandLowered',
 	MEETING_PARTICIPANT_CLASHED = 'meetingParticipantClashed',
 	NEW_WAITING_USER = 'newWaitingUser',
 	MEETING_WAITING_PARTICIPANT_ACCEPTED = 'meetingUserAccepted',
@@ -69,6 +70,11 @@ export type ParticipantClashedEvent = {
 
 export type MemberMutedEvent = {
 	name: EventName.MEMBER_MUTED;
+	data: { moderatorId?: string };
+};
+
+export type MemberHandLoweredEvent = {
+	name: EventName.MEMBER_HAND_LOWERED;
 	data: { moderatorId?: string };
 };
 
@@ -124,7 +130,7 @@ export type RouteRedirectEvent = {
 
 export type MeetingParticipantRaiseHandEvent = {
 	name: EventName.MEETING_PARTICIPANT_RAISE_HAND;
-	data: { userId: string; raised: boolean; loweredByModerator?: boolean };
+	data: { userId: string; raised: boolean };
 };
 
 export type MeetingDeclinedUseEvent = {
@@ -142,6 +148,7 @@ type AppCustomEvent =
 	| IncomingMeetingEvent
 	| RemovedMeetingNotificationEvent
 	| MemberMutedEvent
+	| MemberHandLoweredEvent
 	| ParticipantClashedEvent
 	| NewWaitingUserEvent
 	| MeetingAcceptedEvent

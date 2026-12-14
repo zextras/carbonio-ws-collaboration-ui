@@ -1151,11 +1151,8 @@ describe('MeetingMediaSession', () => {
 			return events;
 		};
 
-		const raiseHandEvents = (): Array<{
-			userId: string;
-			raised: boolean;
-			loweredByModerator?: boolean;
-		}> => collectEvents(EventName.MEETING_PARTICIPANT_RAISE_HAND);
+		const raiseHandEvents = (): Array<{ userId: string; raised: boolean }> =>
+			collectEvents(EventName.MEETING_PARTICIPANT_RAISE_HAND);
 
 		const setAttributes = (
 			participant: Parameters<typeof createMockParticipant>[0] | 'local',
@@ -1261,11 +1258,7 @@ describe('MeetingMediaSession', () => {
 			expect(mockPlayAudio).toHaveBeenCalledTimes(2);
 			setAttributes(remoteUserId, {}, early);
 			expect(media()?.raisedHands).toEqual(['lateUserId']);
-			expect(events.at(-1)).toEqual({
-				userId: remoteUserId,
-				raised: false,
-				loweredByModerator: false
-			});
+			expect(events.at(-1)).toEqual({ userId: remoteUserId, raised: false });
 		});
 
 		test('the hand raised sound stops once enough hands are raised', async () => {
@@ -1282,31 +1275,38 @@ describe('MeetingMediaSession', () => {
 			expect(mockPlayAudio).toHaveBeenCalledTimes(3);
 		});
 
-		test('the own hand lowered without a request is reported as lowered by a moderator', async () => {
+		test('the own hand follows the attribute without a moderator notice', async () => {
 			await connectedSession();
 			const events = raiseHandEvents();
+			const loweredByModerator = collectEvents(EventName.MEMBER_HAND_LOWERED);
 			setAttributes('local', { [HAND_RAISED_AT_ATTRIBUTE]: firstRaise });
 			expect(media()?.raisedHands).toEqual([myUserId]);
 			setAttributes('local', {});
 			expect(media()?.raisedHands).toEqual([]);
 			expect(events).toEqual([
 				{ userId: myUserId, raised: true },
-				{ userId: myUserId, raised: false, loweredByModerator: true }
+				{ userId: myUserId, raised: false }
 			]);
+			expect(loweredByModerator).toEqual([]);
 		});
 
-		test('the own hand lowered on request is not reported as lowered by a moderator', async () => {
-			const created = await connectedSession();
-			const events = raiseHandEvents();
+		test('the hand lowered packet from the server notifies the moderator lowering', async () => {
+			await connectedSession();
 			setAttributes('local', { [HAND_RAISED_AT_ATTRIBUTE]: firstRaise });
-			created.expectOwnHandLowered();
-			setAttributes('local', {});
-			setAttributes('local', { [HAND_RAISED_AT_ATTRIBUTE]: secondRaise });
-			setAttributes('local', {});
-			expect(events.filter(({ raised }) => !raised)).toEqual([
-				{ userId: myUserId, raised: false, loweredByModerator: false },
-				{ userId: myUserId, raised: false, loweredByModerator: true }
-			]);
+			const loweredByModerator = collectEvents<{ moderatorId?: string }>(
+				EventName.MEMBER_HAND_LOWERED
+			);
+			const muted = collectEvents(EventName.MEMBER_MUTED);
+			room.emit(
+				RoomEvent.DataReceived,
+				moderation({ type: 'handLowered', moderatorId: 'moderatorId' }),
+				undefined,
+				undefined,
+				MODERATION_TOPIC
+			);
+			expect(loweredByModerator).toEqual([{ moderatorId: 'moderatorId' }]);
+			expect(muted).toEqual([]);
+			expect(media()?.raisedHands).toEqual([myUserId]);
 		});
 
 		test('a participant that leaves is removed from the call state and the raised hands', async () => {
@@ -1361,6 +1361,7 @@ describe('MeetingMediaSession', () => {
 			);
 			expect(microphone?.mute).toHaveBeenCalled();
 			expect(events).toEqual([{ moderatorId: 'moderatorId' }]);
+			expect(collectEvents(EventName.MEMBER_HAND_LOWERED)).toEqual([]);
 			await vi.waitFor(() => expect(ownCallState()?.audio).toBe(false));
 		});
 
@@ -1368,11 +1369,14 @@ describe('MeetingMediaSession', () => {
 			['sent by a participant', MODERATION_TOPIC, true, { type: 'microphoneMuted' }],
 			['on another topic', 'chat', false, { type: 'microphoneMuted' }],
 			['of another type', MODERATION_TOPIC, false, { type: 'cameraStopped' }],
-			['that is not JSON', MODERATION_TOPIC, false, 'microphoneMuted']
+			['that is not JSON', MODERATION_TOPIC, false, 'microphoneMuted'],
+			['lowering a hand sent by a participant', MODERATION_TOPIC, true, { type: 'handLowered' }],
+			['lowering a hand on another topic', 'chat', false, { type: 'handLowered' }]
 		])('a moderation packet %s is ignored', async (_case, topic, fromParticipant, message) => {
 			await connectedSession({ enabled: true });
 			await vi.waitFor(() => expect(ownCallState()?.audio).toBe(true));
 			const events = collectEvents(EventName.MEMBER_MUTED);
+			const handEvents = collectEvents(EventName.MEMBER_HAND_LOWERED);
 			const microphone = localTrack(STREAM_TYPE.AUDIO);
 			microphone?.mute.mockClear();
 			room.emit(
@@ -1384,6 +1388,7 @@ describe('MeetingMediaSession', () => {
 			);
 			expect(microphone?.mute).not.toHaveBeenCalled();
 			expect(events).toEqual([]);
+			expect(handEvents).toEqual([]);
 			expect(ownCallState()?.audio).toBe(true);
 		});
 

@@ -560,47 +560,29 @@ describe('Meetings API', () => {
 	});
 
 	test('raiseHand is called correctly to raise the own hand', async () => {
-		useStore.getState().meetingConnection(meetingMock.id);
-		const expectOwnHandLowered = vi.spyOn(
-			useStore.getState().activeMeeting!.mediaSession,
-			'expectOwnHandLowered'
-		);
 		await raiseHand(meetingMock.id, true);
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/hand`, RequestType.PUT, {
 			raised: true,
 			userToModerate: undefined
 		});
-		expect(expectOwnHandLowered).not.toHaveBeenCalled();
 	});
 
-	test('raiseHand lowering the own hand expects the LiveKit hand to be lowered by the user', async () => {
-		useStore.getState().meetingConnection(meetingMock.id);
-		const expectOwnHandLowered = vi.spyOn(
-			useStore.getState().activeMeeting!.mediaSession,
-			'expectOwnHandLowered'
-		);
+	test('raiseHand is called correctly to lower the own hand', async () => {
 		await raiseHand(meetingMock.id, false);
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/hand`, RequestType.PUT, {
 			raised: false,
 			userToModerate: undefined
 		});
-		expect(expectOwnHandLowered).toHaveBeenCalledTimes(1);
 	});
 
-	test('raiseHand lowering the hand of another user does not expect an own hand lowering', async () => {
-		useStore.getState().meetingConnection(meetingMock.id);
-		const expectOwnHandLowered = vi.spyOn(
-			useStore.getState().activeMeeting!.mediaSession,
-			'expectOwnHandLowered'
-		);
+	test('raiseHand is called correctly to lower the hand of another user', async () => {
 		await raiseHand(meetingMock.id, false, 'otherUserId');
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/hand`, RequestType.PUT, {
 			raised: false,
 			userToModerate: 'otherUserId'
 		});
-		expect(expectOwnHandLowered).not.toHaveBeenCalled();
 	});
 });
