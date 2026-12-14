@@ -47,6 +47,7 @@ const remoteUserId = 'remoteUserId';
 const host = 'carbonio.example.test';
 const mediaConnection = { path: '/services/videoserver', token: 'media-token' };
 const iceServers = [{ urls: 'turn:turn.example.test:3478', username: 'user', credential: 'pwd' }];
+const controlledError = 'Controlled error';
 
 const media = (): ReturnType<typeof useStore.getState>['meetingMedia'] =>
 	useStore.getState().meetingMedia;
@@ -614,8 +615,8 @@ describe('MeetingMediaSession', () => {
 
 		test('startVideo releases the camera when the video flag cannot be enabled', async () => {
 			const created = await connectedSession();
-			updateMediaOffer.mockRejectedValueOnce(new Error('Controlled error'));
-			await expect(created.startVideo()).rejects.toThrow('Controlled error');
+			updateMediaOffer.mockRejectedValueOnce(new Error(controlledError));
+			await expect(created.startVideo()).rejects.toThrow(controlledError);
 			expect(localTrack(STREAM_TYPE.VIDEO)).toBeUndefined();
 			expect(room.localParticipant.getTrackPublication(Track.Source.Camera)).toBeUndefined();
 		});
@@ -703,6 +704,28 @@ describe('MeetingMediaSession', () => {
 			expect(room.localParticipant.unpublishTrack).toHaveBeenCalledWith(screen, false);
 			expect(screen?.stop).toHaveBeenCalled();
 			expect(localTrack(STREAM_TYPE.SCREEN)).toBeUndefined();
+			expect(updateMediaOffer).toHaveBeenLastCalledWith(meetingId, STREAM_TYPE.SCREEN, false);
+		});
+
+		test('startScreenShare releases the screen when the screen flag cannot be enabled', async () => {
+			const created = await connectedSession();
+			updateMediaOffer.mockRejectedValueOnce(new Error(controlledError));
+			await expect(created.startScreenShare()).rejects.toThrow(controlledError);
+			expect(localTrack(STREAM_TYPE.SCREEN)).toBeUndefined();
+			expect(publishedTrack(Track.Source.ScreenShare)).toBeUndefined();
+			await created.startScreenShare();
+			expect(publishedTrack(Track.Source.ScreenShare)).toBe(localTrack(STREAM_TYPE.SCREEN));
+			expect(updateMediaOffer).toHaveBeenLastCalledWith(meetingId, STREAM_TYPE.SCREEN, true);
+		});
+
+		test('stopScreenShare can be retried when the screen flag cannot be disabled', async () => {
+			const created = await connectedSession();
+			await created.startScreenShare();
+			updateMediaOffer.mockRejectedValueOnce(new Error(controlledError));
+			await expect(created.stopScreenShare()).rejects.toThrow(controlledError);
+			expect(publishedTrack(Track.Source.ScreenShare)).toBeUndefined();
+			await created.stopScreenShare();
+			expect(updateMediaOffer).toHaveBeenCalledTimes(3);
 			expect(updateMediaOffer).toHaveBeenLastCalledWith(meetingId, STREAM_TYPE.SCREEN, false);
 		});
 

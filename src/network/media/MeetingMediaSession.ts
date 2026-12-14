@@ -522,11 +522,13 @@ export default class MeetingMediaSession {
 			this.screenStream = stream;
 			useStore.getState().setLocalStreams(STREAM_TYPE.SCREEN, stream);
 			this.storeLocalTrack(STREAM_TYPE.SCREEN, track);
-			await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS).catch(async (reason) => {
+			try {
+				await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS);
+				await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, true);
+			} catch (reason) {
 				await this.releaseScreenShare();
 				throw reason;
-			});
-			await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, true);
+			}
 		});
 	}
 
@@ -542,7 +544,6 @@ export default class MeetingMediaSession {
 
 	stopScreenShare(): Promise<void> {
 		return this.enqueue(async () => {
-			if (!this.screenTrack) return;
 			await this.releaseScreenShare();
 			await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, false);
 		});
