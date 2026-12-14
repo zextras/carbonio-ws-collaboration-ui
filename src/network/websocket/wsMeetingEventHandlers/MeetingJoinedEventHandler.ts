@@ -24,8 +24,6 @@ export const meetingJoinedEventHandler = (event: MeetingJoinedEvent): void => {
 	const state = useStore.getState();
 	const newParticipant: MeetingParticipant = {
 		userId: event.userId,
-		audioStreamOn: false,
-		videoStreamOn: false,
 		joinedAt: event.sentDate
 	};
 	state.addParticipant(event.meetingId, newParticipant);

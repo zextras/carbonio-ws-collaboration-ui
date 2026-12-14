@@ -16,11 +16,11 @@ import React, {
 import { Button, Container } from '@zextras/carbonio-design-system';
 
 import useRouting from '../../../hooks/useRouting';
-import { leaveMeeting, updateAudioStreamStatus } from '../../../network';
+import { leaveMeeting } from '../../../network';
 import {
 	getParticipantAudioStatus,
 	getParticipantVideoStatus
-} from '../../../store/selectors/MeetingSelectors';
+} from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { getFrontCameraStream } from '../../../utils/UserMediaManager';
@@ -55,24 +55,17 @@ const MobileActionBar = ({ meetingId, view, setView }: MobileActionBarProps): Re
 	const toggleAudioStream = useCallback(async () => {
 		setAudioButtonStatus(false);
 		try {
-			if (!audioStatus) {
-				await mediaSession?.unmuteMicrophone();
-				await updateAudioStreamStatus(meetingId, !audioStatus);
-			} else {
-				mediaSession?.muteMicrophone();
-				await updateAudioStreamStatus(meetingId, !audioStatus);
-			}
-		} catch {
-			// Roll back the local track state to keep it consistent
-			// with the server-side status that failed to update
 			if (audioStatus) {
-				mediaSession?.unmuteMicrophone().catch(() => undefined);
-			} else {
 				mediaSession?.muteMicrophone();
+			} else {
+				await mediaSession?.unmuteMicrophone();
 			}
+		} catch (reason) {
+			console.error(reason);
+		} finally {
 			setAudioButtonStatus(true);
 		}
-	}, [audioStatus, mediaSession, meetingId]);
+	}, [audioStatus, mediaSession]);
 
 	const toggleVideoStream = useCallback(async () => {
 		setVideoButtonStatus(false);
@@ -82,7 +75,9 @@ const MobileActionBar = ({ meetingId, view, setView }: MobileActionBarProps): Re
 			} else {
 				await mediaSession?.startVideo(undefined, getFrontCameraStream);
 			}
-		} catch {
+		} catch (reason) {
+			console.error(reason);
+		} finally {
 			setVideoButtonStatus(true);
 		}
 	}, [videoStatus, mediaSession]);

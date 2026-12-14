@@ -5,14 +5,15 @@
  */
 import React from 'react';
 
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 
 import MobileActionBar from './MobileActionBar';
 import * as api from '../../../network/apis/MeetingsApi';
 import useStore from '../../../store/Store';
 import {
 	createMockMediaStream,
-	createMockMediaStreamTrack
+	createMockMediaStreamTrack,
+	setMockCallState
 } from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup } from '../../../tests/test-utils';
@@ -83,15 +84,19 @@ describe('MobileActionBar test', () => {
 	});
 
 	test('Toggle audio stream', async () => {
-		const spyOnUpdateAudioStreamStatus = vi.spyOn(api, 'updateAudioStreamStatus');
 		const store = useStore.getState();
 		store.setLoginInfo({ id: 'userId', name: 'User' });
+		store.addRooms([mockRoom]);
 		store.addMeetings([mockMeeting]);
 		store.addParticipant(mockMeeting.id, {
 			userId: 'userId',
-			audioStreamOn: false,
 			joinedAt: ''
 		});
+		store.meetingConnection(mockMeeting.id);
+		setMockCallState(mockMeeting.id, 'userId', { audio: false });
+		const { mediaSession } = useStore.getState().activeMeeting!;
+		const unmuteMicrophone = vi.spyOn(mediaSession, 'unmuteMicrophone').mockResolvedValue();
+		const muteMicrophone = vi.spyOn(mediaSession, 'muteMicrophone').mockImplementation(() => {});
 
 		const { user } = routerContextSetup(
 			<MobileActionBar
@@ -105,20 +110,44 @@ describe('MobileActionBar test', () => {
 		expect(audioButtonOff).toBeInTheDocument();
 
 		await user.click(audioButtonOff);
+		expect(unmuteMicrophone).toHaveBeenCalled();
 		act(() => {
-			store.changeStreamStatus(mockMeeting.id, 'userId', STREAM_TYPE.AUDIO, true);
+			setMockCallState(mockMeeting.id, 'userId', { audio: true });
 		});
 		const audioButtonOn = screen.getByTestId('icon: Mic');
 		expect(audioButtonOn).toBeInTheDocument();
 
 		await user.click(audioButtonOn);
-		expect(spyOnUpdateAudioStreamStatus).toHaveBeenCalled();
+		expect(muteMicrophone).toHaveBeenCalled();
 	});
 
-	test('Toggle video stream: publishes the front camera and enables the video flag', async () => {
-		const spyOnUpdateMediaOffer = vi
-			.spyOn(api, 'updateMediaOffer')
-			.mockResolvedValue({} as Response);
+	test('Toggle audio stream: the button is re-enabled when unmuteMicrophone is rejected', async () => {
+		const store = useStore.getState();
+		store.setLoginInfo({ id: 'userId', name: 'User' });
+		store.addRooms([mockRoom]);
+		store.addMeetings([mockMeeting]);
+		store.meetingConnection(mockMeeting.id);
+		setMockCallState(mockMeeting.id, 'userId', { audio: false });
+		const unmuteMicrophone = vi
+			.spyOn(useStore.getState().activeMeeting!.mediaSession, 'unmuteMicrophone')
+			.mockRejectedValue(new Error('Controlled error'));
+
+		const { user } = routerContextSetup(
+			<MobileActionBar
+				meetingId={mockMeeting.id}
+				view={MobileMeetingView.TILES}
+				setView={vi.fn()}
+			/>,
+			{ meetingId: mockMeeting.id }
+		);
+		const audioButtonOff = screen.getByTestId('icon: MicOff');
+		await user.click(audioButtonOff);
+
+		expect(unmuteMicrophone).toHaveBeenCalled();
+		await waitFor(() => expect(audioButtonOff.closest('button')).toBeEnabled());
+	});
+
+	test('Toggle video stream: publishes the front camera and re-enables the button', async () => {
 		const frontCamera = createMockMediaStream([createMockMediaStreamTrack('video')]);
 		const spyOnGetFrontCameraStream = vi
 			.spyOn(UserMediaManager, 'getFrontCameraStream')
@@ -139,14 +168,14 @@ describe('MobileActionBar test', () => {
 			{ meetingId: mockMeeting.id }
 		);
 		const videoButtonOff = screen.getByTestId('icon: VideoOff');
-		await act(() => user.click(videoButtonOff));
+		await user.click(videoButtonOff);
+		await waitFor(() => expect(videoButtonOff.closest('button')).toBeEnabled());
 
 		expect(spyOnGetFrontCameraStream).toHaveBeenCalled();
 		expect(
 			useStore.getState().meetingMedia?.tracks[`userId-${STREAM_TYPE.VIDEO}`]?.track
 				.mediaStreamTrack
 		).toBe(frontCamera.getVideoTracks()[0]);
-		expect(spyOnUpdateMediaOffer).toHaveBeenCalledWith(mockMeeting.id, STREAM_TYPE.VIDEO, true);
 	});
 
 	test('Toggle video stream: stops the video when video is already on', async () => {
@@ -156,10 +185,10 @@ describe('MobileActionBar test', () => {
 		store.addMeetings([mockMeeting]);
 		store.addParticipant(mockMeeting.id, {
 			userId: 'userId',
-			videoStreamOn: true,
 			joinedAt: ''
 		});
 		store.meetingConnection(mockMeeting.id);
+		setMockCallState(mockMeeting.id, 'userId', { video: true });
 
 		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
 		const stopVideoSpy = vi.spyOn(mediaSession!, 'stopVideo').mockResolvedValue();

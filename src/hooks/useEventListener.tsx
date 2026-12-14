@@ -11,12 +11,10 @@ import {
 	RoomOwnerPromotedEvent
 } from '../types/network/websocket/wsConversationEvents';
 import {
-	MeetingAudioStreamChangedEvent,
 	MeetingDeclinedEvent,
 	MeetingJoinedEvent,
 	MeetingLeftEvent,
 	MeetingParticipantClashedEvent,
-	MeetingParticipantHandRaisedEvent,
 	MeetingRecordingStartedEvent,
 	MeetingRecordingStoppedEvent,
 	MeetingStartedEvent,
@@ -71,7 +69,7 @@ export type ParticipantClashedEvent = {
 
 export type MemberMutedEvent = {
 	name: EventName.MEMBER_MUTED;
-	data: MeetingAudioStreamChangedEvent;
+	data: { moderatorId?: string };
 };
 
 export type NewWaitingUserEvent = {
@@ -126,7 +124,7 @@ export type RouteRedirectEvent = {
 
 export type MeetingParticipantRaiseHandEvent = {
 	name: EventName.MEETING_PARTICIPANT_RAISE_HAND;
-	data: MeetingParticipantHandRaisedEvent;
+	data: { userId: string; raised: boolean; loweredByModerator?: boolean };
 };
 
 export type MeetingDeclinedUseEvent = {

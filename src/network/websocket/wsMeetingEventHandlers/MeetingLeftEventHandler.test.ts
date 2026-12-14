@@ -7,6 +7,7 @@
 import { meetingLeftEventHandler } from './MeetingLeftEventHandler';
 import { EventName } from '../../../hooks/useEventListener';
 import useStore from '../../../store/Store';
+import { setMockCallState } from '../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockParticipants,
@@ -64,10 +65,10 @@ describe('meetingLeftEventHandler tests', () => {
 		expect(meet.participants[event.userId]).toBeUndefined();
 	});
 
-	test('Left participant hand is lowered', () => {
-		useStore.getState().setUserWithHandRaised(event.userId, true);
+	test('Raised hand of the left participant is left to LiveKit events', () => {
+		setMockCallState(meeting.id, event.userId, { handRaisedAt: '2022-01-01T00:00:00.000Z' });
 		meetingLeftEventHandler(event);
-		expect(useStore.getState().activeMeeting?.usersWithHandRaised).not.toContain(event.userId);
+		expect(useStore.getState().meetingMedia?.raisedHands).toStrictEqual([event.userId]);
 	});
 
 	test('LiveKit-derived state of the left participant is left to LiveKit events', () => {

@@ -10,6 +10,7 @@ import { screen } from '@testing-library/react';
 import ScreenShareButton from './ScreenShareButton';
 import { useParams } from '../../../../__mocks__/react-router-dom';
 import useStore from '../../../store/Store';
+import { setMockCallState } from '../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockParticipants,
@@ -50,12 +51,14 @@ describe('ScreenShare button', () => {
 		store.addMeetings([
 			createMockMeeting({
 				id: meeting.id,
-				participants: [createMockParticipants({ userId: 'userId', screenStreamEnabled: false })]
+				participants: [createMockParticipants({ userId: 'userId' })]
 			})
 		]);
+		setMockCallState(meeting.id, 'userId', { screen: false });
 		setup(<ScreenShareButton />);
 		const disabledScreenShareIcon = await screen.findByRole('button');
 		expect(disabledScreenShareIcon).toBeVisible();
+		expect(screen.getByTestId('icon: ScreenSharingOff')).toBeInTheDocument();
 	});
 
 	test('ScreenSharingOn icon when screenshare is enabled', async () => {
@@ -65,14 +68,16 @@ describe('ScreenShare button', () => {
 		store.addMeetings([
 			createMockMeeting({
 				id: meeting.id,
-				participants: [createMockParticipants({ userId: 'userId', screenStreamEnabled: true })]
+				participants: [createMockParticipants({ userId: 'userId' })]
 			})
 		]);
+		setMockCallState(meeting.id, 'userId', { screen: true });
 		routerContextSetup(<ScreenShareButton />, {
 			meetingId: meeting.id,
 			route: MEETINGS_ROUTES.MEETING
 		});
 		const enabledScreenShareIcon = await screen.findByRole('button');
 		expect(enabledScreenShareIcon).toBeVisible();
+		expect(screen.getByTestId('icon: ScreenSharingOn')).toBeInTheDocument();
 	});
 });

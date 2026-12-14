@@ -7,7 +7,7 @@
 import { ConnectionState } from 'livekit-client';
 
 import MeetingMediaSession from '../../network/media/MeetingMediaSession';
-import { getMockRoom } from '../../tests/createLiveKitMock';
+import { getMockRoom, setMockCallState } from '../../tests/createLiveKitMock';
 import {
 	MeetingAccordionType,
 	MeetingChatVisibility,
@@ -15,6 +15,11 @@ import {
 	STREAM_TYPE,
 	VirtualBackgroundType
 } from '../../types/store/ActiveMeetingTypes';
+import {
+	getHandRaisedList,
+	getUserHandRank,
+	getUserHasHandRaised
+} from '../selectors/MeetingMediaSelectors';
 import useStore from '../Store';
 
 const meetingId = 'meetingId';
@@ -296,25 +301,28 @@ describe('Active Meeting Slice', () => {
 
 	describe('Users with raised hands', () => {
 		test('Default raised hands', () => {
-			expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([]);
+			useStore.getState().initMeetingMedia(meetingId);
+			expect(getHandRaisedList(useStore.getState())).toStrictEqual([]);
 		});
 
-		test('Add raised hands', () => {
-			useStore.getState().setUserWithHandRaised('userId1', true);
-			useStore.getState().setUserWithHandRaised('userId2', true);
-			expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([
-				'userId1',
-				'userId2'
-			]);
+		test('Raised hands follow handRaisedAt', () => {
+			setMockCallState(meetingId, 'userId2', { handRaisedAt: '2026-01-01T00:00:02.000Z' });
+			setMockCallState(meetingId, 'userId1', { handRaisedAt: '2026-01-01T00:00:01.000Z' });
+			expect(getHandRaisedList(useStore.getState())).toStrictEqual(['userId1', 'userId2']);
+			expect(getUserHandRank(useStore.getState(), 'userId1')).toBe(1);
+			expect(getUserHandRank(useStore.getState(), 'userId2')).toBe(2);
 		});
 
 		test('Remove raised hand', () => {
 			const userId = 'userId';
-			useStore.getState().setUserWithHandRaised(userId, true);
-			expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([userId]);
+			setMockCallState(meetingId, userId, { handRaisedAt: '2026-01-01T00:00:01.000Z' });
+			expect(getHandRaisedList(useStore.getState())).toStrictEqual([userId]);
+			expect(getUserHasHandRaised(useStore.getState(), userId)).toBe(true);
 
-			useStore.getState().setUserWithHandRaised(userId, false);
-			expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([]);
+			setMockCallState(meetingId, userId, { handRaisedAt: undefined });
+			expect(getHandRaisedList(useStore.getState())).toStrictEqual([]);
+			expect(getUserHasHandRaised(useStore.getState(), userId)).toBe(false);
+			expect(getUserHandRank(useStore.getState(), userId)).toBe(0);
 		});
 	});
 });

@@ -26,13 +26,15 @@ import { first } from 'lodash';
 import RemoteAudioPlayer from './RemoteAudioPlayer';
 import { buildRoomOptions } from './roomOptions';
 import { fetchTurnIceServers } from './TurnCredentials';
-import { getParticipantAudioStatus } from '../../store/selectors/MeetingSelectors';
+import { SOUND_NOTIFICATION_PARTICIPANT_THRESHOLD } from '../../constants/appConstants';
+import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
 import useStore from '../../store/Store';
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
-import { MediaConnectionState } from '../../types/store/MeetingMediaTypes';
+import { MediaConnectionState, ParticipantCallState } from '../../types/store/MeetingMediaTypes';
 import { RootStore } from '../../types/store/StoreTypes';
+import { MeetingSoundFeedback, sendAudioFeedback } from '../../utils/MeetingsUtils';
 import { getAudioStream, getScreenStream, getVideoStream } from '../../utils/UserMediaManager';
-import { getMediaConnection, updateAudioStreamStatus, updateMediaOffer } from '../apis/MeetingsApi';
+import { getMediaConnection } from '../apis/MeetingsApi';
 
 export type InitialMediaSettings = {
 	enabled: boolean;
@@ -44,6 +46,10 @@ export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
 export const STABLE_CONNECTION_MS = 30_000;
 
 export const TURN_ATTEMPTS = 3;
+
+export const HAND_RAISED_AT_ATTRIBUTE = 'hand_raised_at';
+
+export const MODERATION_TOPIC = 'carbonio.moderation';
 
 const FINAL_DISCONNECT_REASONS: ReadonlyArray<DisconnectReason> = [
 	DisconnectReason.DUPLICATE_IDENTITY,
@@ -81,6 +87,19 @@ const firstTrack = (stream: MediaStream, kind: 'audio' | 'video'): MediaStreamTr
 
 const stopStream = (stream: MediaStream | undefined): void =>
 	stream?.getTracks().forEach((track) => track.stop());
+
+const isOn = (participant: Participant, source: Track.Source): boolean => {
+	const publication = participant.getTrackPublication(source);
+	return !!publication && !publication.isMuted;
+};
+
+const parseModeration = (payload: Uint8Array): { type?: string; moderatorId?: string } => {
+	try {
+		return JSON.parse(new TextDecoder().decode(payload));
+	} catch {
+		return {};
+	}
+};
 
 export default class MeetingMediaSession {
 	readonly meetingId: string;
@@ -131,6 +150,8 @@ export default class MeetingMediaSession {
 
 	private screenStream: MediaStream | undefined;
 
+	private ownHandLowerRequested = false;
+
 	constructor(
 		meetingId: string,
 		initialAudio: InitialMediaSettings = { enabled: false },
@@ -150,6 +171,13 @@ export default class MeetingMediaSession {
 			.on(RoomEvent.TrackUnsubscribed, this.onTrackUnsubscribed)
 			.on(RoomEvent.TrackMuted, this.onTrackMuted)
 			.on(RoomEvent.TrackUnmuted, this.onTrackUnmuted)
+			.on(RoomEvent.TrackPublished, this.onPublicationChanged)
+			.on(RoomEvent.TrackUnpublished, this.onPublicationChanged)
+			.on(RoomEvent.LocalTrackPublished, this.onPublicationChanged)
+			.on(RoomEvent.LocalTrackUnpublished, this.onPublicationChanged)
+			.on(RoomEvent.ParticipantConnected, this.onParticipantConnected)
+			.on(RoomEvent.ParticipantAttributesChanged, this.onParticipantAttributesChanged)
+			.on(RoomEvent.DataReceived, this.onDataReceived)
 			.on(RoomEvent.ParticipantDisconnected, this.onParticipantDisconnected)
 			.on(RoomEvent.ActiveSpeakersChanged, this.onActiveSpeakersChanged)
 			.on(RoomEvent.ConnectionQualityChanged, this.onConnectionQualityChanged)
@@ -179,13 +207,6 @@ export default class MeetingMediaSession {
 		if (!this.disposed) update(useStore.getState());
 	}
 
-	private updateFlag(type: STREAM_TYPE, enabled: boolean): Promise<unknown> {
-		if (this.closed) return Promise.resolve();
-		return type === STREAM_TYPE.AUDIO
-			? updateAudioStreamStatus(this.meetingId, enabled)
-			: updateMediaOffer(this.meetingId, type, enabled);
-	}
-
 	private storeLocalTrack(type: STREAM_TYPE, track: LocalTrack | undefined): void {
 		if (this.disposed) return;
 		const store = useStore.getState();
@@ -202,21 +223,14 @@ export default class MeetingMediaSession {
 
 	private async acquireInitialMedia(): Promise<void> {
 		await Promise.all([
-			this.createMicrophoneTrack(this.initialAudio.deviceId)
-				.then(() => {
-					if (this.initialAudio.enabled && !this.micMuted) {
-						return this.updateFlag(STREAM_TYPE.AUDIO, true);
-					}
-					return undefined;
-				})
-				.catch((reason) => {
-					console.warn(reason);
-					this.muteMicrophone();
-				}),
+			this.createMicrophoneTrack(this.initialAudio.deviceId).catch((reason) => {
+				console.warn(reason);
+				this.muteMicrophone();
+			}),
 			this.initialVideo.enabled
-				? this.createCameraTrack(this.initialVideo.deviceId, getVideoStream)
-						.then(() => this.offerCamera())
-						.catch((reason) => console.warn(reason))
+				? this.createCameraTrack(this.initialVideo.deviceId, getVideoStream).catch((reason) =>
+						console.warn(reason)
+					)
 				: undefined
 		]);
 	}
@@ -281,7 +295,8 @@ export default class MeetingMediaSession {
 		await Promise.all([
 			this.republish(this.micTrack, MICROPHONE_OPTIONS, () => {
 				this.releaseMicrophone();
-				return this.turnMicrophoneOff();
+				this.muteMicrophone();
+				return Promise.resolve();
 			}),
 			this.republish(this.cameraTrack, CAMERA_OPTIONS, () => this.stopVideo()),
 			this.republish(this.screenTrack, SCREEN_SHARE_OPTIONS, () => this.stopScreenShare())
@@ -308,6 +323,7 @@ export default class MeetingMediaSession {
 		const epoch = this.connectionEpoch;
 		try {
 			await this.room.localParticipant.publishTrack(track, options);
+			this.syncLocalParticipant();
 		} catch (reason) {
 			if (
 				!this.closed &&
@@ -321,8 +337,12 @@ export default class MeetingMediaSession {
 	}
 
 	private async unpublish(track: LocalTrack | undefined): Promise<void> {
-		if (track && this.isPublished(track)) {
-			await this.room.localParticipant.unpublishTrack(track, false);
+		try {
+			if (track && this.isPublished(track)) {
+				await this.room.localParticipant.unpublishTrack(track, false);
+			}
+		} finally {
+			this.syncLocalParticipant();
 		}
 	}
 
@@ -373,29 +393,24 @@ export default class MeetingMediaSession {
 		this.storeLocalTrack(STREAM_TYPE.AUDIO, undefined);
 	}
 
-	private turnMicrophoneOff(): Promise<unknown> {
-		const wasOn =
-			!this.micMuted ||
-			getParticipantAudioStatus(useStore.getState(), this.meetingId, this.myUserId);
-		this.muteMicrophone();
-		return wasOn ? this.updateFlag(STREAM_TYPE.AUDIO, false) : Promise.resolve();
-	}
-
 	private onMicrophoneEnded(mediaStreamTrack: MediaStreamTrack): void {
 		if (this.closed || this.micTrack?.mediaStreamTrack !== mediaStreamTrack) return;
-		this.turnMicrophoneOff().catch((reason) => console.warn(reason));
+		this.muteMicrophone();
 	}
 
 	muteMicrophone(): void {
 		this.micMuted = true;
-		this.micTrack?.mute().catch((reason) => console.warn(reason));
+		this.micTrack
+			?.mute()
+			.then(() => this.syncLocalParticipant())
+			.catch((reason) => console.warn(reason));
 	}
 
 	unmuteMicrophone(deviceId?: string): Promise<void> {
 		this.micMuted = false;
 		const track = this.micTrack;
 		if (track && track.mediaStreamTrack.readyState === 'live') {
-			return track.unmute().then(() => undefined);
+			return track.unmute().then(() => this.syncLocalParticipant());
 		}
 		return this.enqueue(() => this.createMicrophoneTrack(deviceId)).catch((reason) => {
 			this.micMuted = true;
@@ -466,23 +481,12 @@ export default class MeetingMediaSession {
 					this.updateStore((store) => store.setSelectedDeviceId(STREAM_TYPE.VIDEO, deviceId));
 				}
 			}
-			await this.offerCamera();
 		});
-	}
-
-	private async offerCamera(): Promise<void> {
-		try {
-			await this.updateFlag(STREAM_TYPE.VIDEO, true);
-		} catch (reason) {
-			await this.releaseCamera();
-			throw reason;
-		}
 	}
 
 	stopVideo(): Promise<void> {
 		return this.enqueue(async () => {
 			await this.releaseCamera();
-			await this.updateFlag(STREAM_TYPE.VIDEO, false);
 		});
 	}
 
@@ -562,13 +566,10 @@ export default class MeetingMediaSession {
 			this.screenStream = stream;
 			this.updateStore((store) => store.setLocalStreams(STREAM_TYPE.SCREEN, stream));
 			this.storeLocalTrack(STREAM_TYPE.SCREEN, track);
-			try {
-				await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS);
-				await this.updateFlag(STREAM_TYPE.SCREEN, true);
-			} catch (reason) {
+			await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS).catch(async (reason) => {
 				await this.releaseScreenShare();
 				throw reason;
-			}
+			});
 		});
 	}
 
@@ -585,7 +586,6 @@ export default class MeetingMediaSession {
 	stopScreenShare(): Promise<void> {
 		return this.enqueue(async () => {
 			await this.releaseScreenShare();
-			await this.updateFlag(STREAM_TYPE.SCREEN, false);
 		});
 	}
 
@@ -647,6 +647,7 @@ export default class MeetingMediaSession {
 		const store = useStore.getState();
 		switch (state) {
 			case ConnectionState.Connected:
+				this.syncAllParticipants();
 				store.setMediaConnectionState(this.meetingId, MediaConnectionState.CONNECTED);
 				this.enqueue(() => this.publishLocalTracks());
 				break;
@@ -670,6 +671,7 @@ export default class MeetingMediaSession {
 		this.audioPlayer.detachAll();
 		const store = useStore.getState();
 		store.clearRemoteMedia(this.meetingId, this.myUserId);
+		this.syncParticipant(this.room.localParticipant, false);
 		if (reason !== undefined && FINAL_DISCONNECT_REASONS.includes(reason)) {
 			store.setMediaConnectionState(this.meetingId, MediaConnectionState.DISCONNECTED);
 			return;
@@ -708,11 +710,15 @@ export default class MeetingMediaSession {
 	): void {
 		if (participant.isLocal && publication.source === Track.Source.Microphone) {
 			this.micMuted = muted;
+			sendAudioFeedback(
+				muted ? MeetingSoundFeedback.MEETING_AUDIO_OFF : MeetingSoundFeedback.MEETING_AUDIO_ON
+			);
 		}
 		const type = streamTypeOf(publication.source);
 		if (type) {
 			useStore.getState().setMediaTrackMuted(this.meetingId, participant.identity, type, muted);
 		}
+		this.syncParticipant(participant);
 	}
 
 	private readonly onTrackMuted = (publication: TrackPublication, participant: Participant): void =>
@@ -722,6 +728,92 @@ export default class MeetingMediaSession {
 		publication: TrackPublication,
 		participant: Participant
 	): void => this.setPublicationMuted(publication, participant, false);
+
+	private syncParticipant(participant: Participant, notify = true): void {
+		if (this.disposed) return;
+		const source = participant.isLocal ? this.room.localParticipant : participant;
+		const userId = participant.isLocal ? this.myUserId : participant.identity;
+		const store = useStore.getState();
+		const media = store.meetingMedia?.meetingId === this.meetingId ? store.meetingMedia : undefined;
+		const previous = media?.participants[userId];
+		const raisedBefore = media?.raisedHands.length ?? 0;
+		const next = {
+			audio: isOn(source, Track.Source.Microphone),
+			video: isOn(source, Track.Source.Camera),
+			screen: isOn(source, Track.Source.ScreenShare),
+			handRaisedAt: source.attributes[HAND_RAISED_AT_ATTRIBUTE] || undefined
+		};
+		store.setMediaParticipantState(this.meetingId, userId, next);
+		if (notify) this.notifyCallState(userId, participant.isLocal, previous, next, raisedBefore);
+	}
+
+	private notifyCallState(
+		userId: string,
+		isLocal: boolean,
+		previous: ParticipantCallState | undefined,
+		next: Omit<ParticipantCallState, 'screenSince'>,
+		raisedBefore: number
+	): void {
+		if (next.screen && !previous?.screen) {
+			sendAudioFeedback(MeetingSoundFeedback.MEETING_SCREENSHARE_NOTIFICATION);
+			useStore.getState().setPinnedTile({ userId, type: STREAM_TYPE.SCREEN });
+		}
+		if (next.handRaisedAt && !previous?.handRaisedAt) {
+			sendCustomEvent({
+				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
+				data: { userId, raised: true }
+			});
+			if (raisedBefore < SOUND_NOTIFICATION_PARTICIPANT_THRESHOLD) {
+				sendAudioFeedback(MeetingSoundFeedback.NEW_HAND_RAISED);
+			}
+		} else if (!next.handRaisedAt && previous?.handRaisedAt) {
+			const loweredByModerator = isLocal && !this.ownHandLowerRequested;
+			if (isLocal) this.ownHandLowerRequested = false;
+			sendCustomEvent({
+				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
+				data: { userId, raised: false, loweredByModerator }
+			});
+		}
+	}
+
+	private syncLocalParticipant(): void {
+		this.syncParticipant(this.room.localParticipant);
+	}
+
+	private syncAllParticipants(): void {
+		this.syncParticipant(this.room.localParticipant, false);
+		this.room.remoteParticipants.forEach((participant) => this.syncParticipant(participant, false));
+	}
+
+	expectOwnHandLowered(): void {
+		this.ownHandLowerRequested = true;
+	}
+
+	private readonly onPublicationChanged = (
+		_publication: TrackPublication,
+		participant: Participant
+	): void => this.syncParticipant(participant);
+
+	private readonly onParticipantConnected = (participant: RemoteParticipant): void =>
+		this.syncParticipant(participant, false);
+
+	private readonly onParticipantAttributesChanged = (
+		_changed: Record<string, string>,
+		participant: Participant
+	): void => this.syncParticipant(participant);
+
+	private readonly onDataReceived = (
+		payload: Uint8Array,
+		participant?: RemoteParticipant,
+		_kind?: unknown,
+		topic?: string
+	): void => {
+		if (topic !== MODERATION_TOPIC || participant) return;
+		const message = parseModeration(payload);
+		if (message.type !== 'microphoneMuted') return;
+		this.muteMicrophone();
+		sendCustomEvent({ name: EventName.MEMBER_MUTED, data: { moderatorId: message.moderatorId } });
+	};
 
 	private readonly onParticipantDisconnected = (participant: RemoteParticipant): void => {
 		useStore.getState().removeMediaParticipant(this.meetingId, participant.identity);

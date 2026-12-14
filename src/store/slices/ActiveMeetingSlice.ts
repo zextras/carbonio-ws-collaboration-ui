@@ -63,8 +63,7 @@ export const useActiveMeetingSlice: StateCreator<
 					isCarouselVisible: true,
 					virtualBackground: {
 						backgroundImage: VirtualBackgroundType.NONE
-					},
-					usersWithHandRaised: []
+					}
 				};
 			}),
 			false,
@@ -221,28 +220,6 @@ export const useActiveMeetingSlice: StateCreator<
 			}),
 			false,
 			'AM/SET_BACKGROUND_IMAGE'
-		);
-	},
-	setUserWithHandRaised: (userId: string, isRaised: boolean): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!draft.activeMeeting) return;
-				const { usersWithHandRaised } = draft.activeMeeting;
-				if (!usersWithHandRaised) return;
-
-				if (isRaised) {
-					// If flag is true, add the ID to the array if it's not already present
-					if (!draft.activeMeeting.usersWithHandRaised.includes(userId)) {
-						draft.activeMeeting.usersWithHandRaised.push(userId);
-					}
-				} else {
-					draft.activeMeeting.usersWithHandRaised = usersWithHandRaised.filter(
-						(id) => id !== userId
-					);
-				}
-			}),
-			false,
-			'AM/SET_USER_WITH_HAND_RAISED'
 		);
 	}
 });

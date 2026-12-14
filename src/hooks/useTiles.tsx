@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 
 import { forEach, sortBy } from 'lodash';
 
+import { getMediaParticipants } from '../store/selectors/MeetingMediaSelectors';
 import { getMeetingParticipants } from '../store/selectors/MeetingSelectors';
 import useStore from '../store/Store';
 import { STREAM_TYPE, TileData } from '../types/store/ActiveMeetingTypes';
@@ -14,6 +15,7 @@ import { dateToTimestamp } from '../utils/dateUtils';
 
 const useTiles = (meetingId: string): TileData[] => {
 	const meetingParticipants = useStore((store) => getMeetingParticipants(store, meetingId));
+	const mediaParticipants = useStore((store) => getMediaParticipants(store, meetingId));
 
 	return useMemo(() => {
 		const tiles: TileData[] = [];
@@ -29,18 +31,19 @@ const useTiles = (meetingId: string): TileData[] => {
 					type: STREAM_TYPE.VIDEO,
 					creationDate: participant.joinedAt
 				});
-				if (participant.screenStreamOn) {
+				const callState = mediaParticipants?.[participant.userId];
+				if (callState?.screen) {
 					tiles.push({
 						userId: participant.userId,
 						type: STREAM_TYPE.SCREEN,
-						creationDate: participant.dateScreenOn
+						creationDate: callState.screenSince
 					});
 				}
 			});
 			return tiles;
 		}
 		return [];
-	}, [meetingParticipants]);
+	}, [meetingParticipants, mediaParticipants]);
 };
 
 export default useTiles;

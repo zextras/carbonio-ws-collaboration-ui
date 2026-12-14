@@ -118,12 +118,14 @@ export class LocalVideoTrack extends MockLocalTrack {
 	}
 }
 
-type MockPublication = { track: MockLocalTrack; source: string; isMuted: boolean };
+type MockPublication = { track: MockLocalTrack; source: string; readonly isMuted: boolean };
 
 class MockLocalParticipant extends MockEmitter {
 	identity = '';
 
 	readonly isLocal = true;
+
+	attributes: Record<string, string> = {};
 
 	readonly trackPublications = new Map<string, MockPublication>();
 
@@ -133,7 +135,13 @@ class MockLocalParticipant extends MockEmitter {
 		const source = options?.source ?? track.source;
 		track.source = source;
 		track.published = true;
-		const publication = { track, source, isMuted: track.isMuted };
+		const publication = {
+			track,
+			source,
+			get isMuted(): boolean {
+				return track.isMuted;
+			}
+		};
 		this.trackPublications.set(source, publication);
 		return publication;
 	});

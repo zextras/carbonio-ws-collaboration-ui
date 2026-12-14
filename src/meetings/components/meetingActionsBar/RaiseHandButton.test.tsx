@@ -11,7 +11,9 @@ import * as ReactRouter from 'react-router-dom';
 
 import RaiseHandButton from './RaiseHandButton';
 import * as api from '../../../network/apis/MeetingsApi';
+import { getHandRaisedList } from '../../../store/selectors/MeetingMediaSelectors';
 import useStore from '../../../store/Store';
+import { setMockCallState } from '../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockParticipants,
@@ -76,25 +78,38 @@ describe('Raise hand button', () => {
 
 		const { user } = storeSetupGroupMeeting();
 
-		expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([]);
+		expect(getHandRaisedList(useStore.getState())).toStrictEqual([]);
 
 		const handButton = await screen.findByTestId('icon: HandOutline');
 		await user.click(handButton);
 
-		expect(spyOnRaiseHand).toHaveBeenCalled();
+		expect(spyOnRaiseHand).toHaveBeenCalledWith(meeting.id, true);
+	});
+
+	test('User lowers the hand', async () => {
+		const spyOnRaiseHand = vi.spyOn(api, 'raiseHand').mockResolvedValue({} as Response);
+
+		const { user } = storeSetupGroupMeeting();
+		act(() => {
+			setMockCallState(meeting.id, user1.id, { handRaisedAt: new Date().toISOString() });
+		});
+
+		await user.click(await screen.findByTestId('icon: Hand'));
+
+		expect(spyOnRaiseHand).toHaveBeenCalledWith(meeting.id, false);
 	});
 
 	test('Icon button changes', async () => {
 		storeSetupGroupMeeting();
 
 		expect(screen.getByTestId('icon: HandOutline')).toBeInTheDocument();
-		expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([]);
+		expect(getHandRaisedList(useStore.getState())).toStrictEqual([]);
 
 		act(() => {
-			useStore.getState().setUserWithHandRaised(user1.id, true);
+			setMockCallState(meeting.id, user1.id, { handRaisedAt: new Date().toISOString() });
 		});
 
-		expect(useStore.getState().activeMeeting?.usersWithHandRaised).toStrictEqual([user1.id]);
+		expect(getHandRaisedList(useStore.getState())).toStrictEqual([user1.id]);
 
 		expect(screen.getByTestId('icon: Hand')).toBeInTheDocument();
 	});

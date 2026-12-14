@@ -8,7 +8,7 @@ import React, { ReactElement, useCallback, useContext, useMemo } from 'react';
 import { Button, Tooltip } from '@zextras/carbonio-design-system';
 import { useTranslation } from 'react-i18next';
 
-import { getParticipantScreenStatus } from '../../../store/selectors/MeetingSelectors';
+import { getParticipantScreenStatus } from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';

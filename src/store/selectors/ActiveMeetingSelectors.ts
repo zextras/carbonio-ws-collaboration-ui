@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { find } from 'lodash';
-
 import {
 	ActiveMeeting,
 	MeetingAccordionType,
@@ -68,15 +66,3 @@ export const getBackgroundImage = (store: RootStore): VirtualBackgroundType =>
 
 export const getUpdatedStream = (store: RootStore): MediaStream | undefined =>
 	store.activeMeeting?.virtualBackground?.updatedStream;
-
-export const getUserHasHandRaised = (store: RootStore, userId: string): boolean =>
-	find(store.activeMeeting?.usersWithHandRaised, (user) => user === userId) !== undefined;
-
-// 0 means that the user is not found in the array
-export const getUserHandRank = (store: RootStore, userId: string): number => {
-	const index = store.activeMeeting?.usersWithHandRaised.indexOf(userId) ?? -1;
-	return index >= 0 ? index + 1 : 0;
-};
-
-export const getHandRaisedList = (store: RootStore): string[] | undefined =>
-	store.activeMeeting?.usersWithHandRaised;

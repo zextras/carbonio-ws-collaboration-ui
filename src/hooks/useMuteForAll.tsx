@@ -9,11 +9,9 @@ import { useCallback, useMemo } from 'react';
 import { CreateSnackbarFn, useSnackbar } from '@zextras/carbonio-design-system';
 import { useTranslation } from 'react-i18next';
 
-import { updateAudioStreamStatus } from '../network';
-import {
-	getParticipantAudioStatus,
-	getRoomIdByMeetingId
-} from '../store/selectors/MeetingSelectors';
+import { muteParticipant } from '../network';
+import { getParticipantAudioStatus } from '../store/selectors/MeetingMediaSelectors';
+import { getRoomIdByMeetingId } from '../store/selectors/MeetingSelectors';
 import { getOwnershipOfTheRoom } from '../store/selectors/RoomsSelectors';
 import { getUserId } from '../store/selectors/SessionSelectors';
 import useStore from '../store/Store';
@@ -48,8 +46,8 @@ const useMuteForAll = (
 	);
 
 	const muteForAll = useCallback(() => {
-		if (meetingId !== undefined && participantAudioStatus) {
-			updateAudioStreamStatus(meetingId, false, userIdToMute).catch(() => {
+		if (meetingId !== undefined && userIdToMute && participantAudioStatus) {
+			muteParticipant(meetingId, userIdToMute).catch(() => {
 				createSnackbar({
 					key: new Date().toLocaleString(),
 					severity: 'error',

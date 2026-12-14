@@ -14,6 +14,7 @@ import MeetingParticipantsList from './MeetingParticipantsList';
 import * as meetingsApi from '../../../../network/apis/MeetingsApi';
 import * as roomsApi from '../../../../network/apis/RoomsApi';
 import useStore from '../../../../store/Store';
+import { setMockCallState } from '../../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockMember,
@@ -25,7 +26,6 @@ import { setup } from '../../../../tests/test-utils';
 import { MeetingBe } from '../../../../types/network/models/meetingBeTypes';
 import { MemberBe, RoomBe } from '../../../../types/network/models/roomBeTypes';
 import { UserBe } from '../../../../types/network/models/userBeTypes';
-import { STREAM_TYPE } from '../../../../types/store/ActiveMeetingTypes';
 import { MeetingParticipant } from '../../../../types/store/MeetingTypes';
 import { RoomType } from '../../../../types/store/RoomTypes';
 import { RootStore } from '../../../../types/store/StoreTypes';
@@ -40,10 +40,7 @@ const member3: MemberBe = createMockMember({ userId: user3.id, owner: true });
 
 const user1Participant: MeetingParticipant = createMockParticipants({ userId: user1.id });
 const user3Participant: MeetingParticipant = createMockParticipants({ userId: user3.id });
-const user2Participant: MeetingParticipant = createMockParticipants({
-	userId: user2.id,
-	audioStreamEnabled: true
-});
+const user2Participant: MeetingParticipant = createMockParticipants({ userId: user2.id });
 
 // setup of the store when I'm a moderator
 const storeSetupGroupMeetingModerator = (): { user: UserEvent; store: RootStore } => {
@@ -91,6 +88,7 @@ const storeSetupParticipantModerator = (): {
 	});
 	store.addMeetings([meeting]);
 	store.meetingConnection(meeting.id);
+	setMockCallState(meeting.id, user2.id, { audio: true });
 
 	const { user } = setup(<MeetingParticipantsList meetingId={meeting.id} />);
 	return { meeting, user, store };
@@ -162,11 +160,11 @@ describe("Meeting Participants Accordion - moderator's side", () => {
 	});
 
 	test('mute a member for all from the more actions dropdown', async () => {
-		const spyOnMute = vi.spyOn(meetingsApi, 'updateAudioStreamStatus');
-		const { meeting, user, store } = storeSetupParticipantModerator();
+		const spyOnMute = vi.spyOn(meetingsApi, 'muteParticipant');
+		const { meeting, user } = storeSetupParticipantModerator();
 
 		act(() => {
-			store.changeStreamStatus(meeting.id, user2.id, STREAM_TYPE.AUDIO, true);
+			setMockCallState(meeting.id, user2.id, { audio: true });
 		});
 
 		const user2Row = find(screen.getAllByTestId('participant_element'), (element) =>
@@ -181,6 +179,6 @@ describe("Meeting Participants Accordion - moderator's side", () => {
 		expect(await screen.findByTestId('mute_for_all_modal')).toBeInTheDocument();
 		await user.click(screen.getByRole('button', { name: /Mute for all/i }));
 
-		expect(spyOnMute).toHaveBeenCalledWith(meeting.id, false, user2.id);
+		expect(spyOnMute).toHaveBeenCalledWith(meeting.id, user2.id);
 	});
 });

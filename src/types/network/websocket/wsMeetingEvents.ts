@@ -5,7 +5,6 @@
  */
 
 import { WsEventType } from './wsEvents';
-import { STREAM_TYPE } from '../../store/ActiveMeetingTypes';
 
 export type WsMeetingEvent =
 	| MeetingCreatedEvent
@@ -15,17 +14,13 @@ export type WsMeetingEvent =
 	| MeetingLeftEvent
 	| MeetingStoppedEvent
 	| MeetingDeletedEvent
-	| MeetingAudioStreamChangedEvent
-	| MeetingMediaStreamChangedEvent
 	| MeetingParticipantClashedEvent
 	| MeetingWaitingParticipantJoinedEvent
 	| MeetingUserAcceptedEvent
 	| MeetingUserRejectedEvent
 	| MeetingWaitingParticipantClashed
 	| MeetingRecordingStartedEvent
-	| MeetingRecordingStoppedEvent
-	| MeetingParticipantHandRaisedEvent
-	| MeetingParticipantHandRaisedListEvent;
+	| MeetingRecordingStoppedEvent;
 
 type BasicMeetingEvent = {
 	sentDate: string;
@@ -67,20 +62,6 @@ export type MeetingDeletedEvent = BasicMeetingEvent & {
 	type: WsEventType.MEETING_DELETED;
 };
 
-export type MeetingAudioStreamChangedEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_AUDIO_STREAM_CHANGED;
-	active: boolean;
-	userId: string;
-	moderatorId?: string;
-};
-
-export type MeetingMediaStreamChangedEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_MEDIA_STREAM_CHANGED;
-	userId: string;
-	mediaType: STREAM_TYPE.VIDEO | STREAM_TYPE.SCREEN;
-	active: boolean;
-};
-
 export type MeetingParticipantClashedEvent = BasicMeetingEvent & {
 	type: WsEventType.MEETING_PARTICIPANT_CLASHED;
 };
@@ -112,19 +93,6 @@ export type MeetingRecordingStartedEvent = BasicMeetingEvent & {
 export type MeetingRecordingStoppedEvent = BasicMeetingEvent & {
 	type: WsEventType.MEETING_RECORDING_STOPPED;
 	userId: string;
-};
-
-export type MeetingParticipantHandRaisedEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_PARTICIPANT_HAND_RAISED;
-	userId: string;
-	raised: boolean;
-	moderatorId?: string;
-	handRaisedAt?: string;
-};
-
-export type MeetingParticipantHandRaisedListEvent = BasicMeetingEvent & {
-	type: WsEventType.MEETING_PARTICIPANT_HAND_RAISED_LIST;
-	participants: string[];
 };
 
 export type MeetingDeclinedEvent = BasicMeetingEvent & {

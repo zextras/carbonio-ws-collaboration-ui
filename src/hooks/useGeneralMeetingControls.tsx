@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { CreateSnackbarFn, useSnackbar } from '@zextras/carbonio-design-system';
-import { filter, find, maxBy, size } from 'lodash';
+import { filter, find, findKey, maxBy, size } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
 import useEventListener, {
@@ -20,14 +20,17 @@ import { PAGE_INFO_TYPE } from '../meetings/contexts/routerContext';
 import { getMeetingByMeetingId, leaveMeetingOnPageLeave } from '../network';
 import useTiles from './useTiles';
 import {
+	getMediaConnectionState,
+	getMediaParticipants
+} from '../store/selectors/MeetingMediaSelectors';
+import {
 	getMeetingActiveByMeetingId,
-	getMeetingParticipants,
 	getRoomIdByMeetingId
 } from '../store/selectors/MeetingSelectors';
 import { getRoomTypeSelector } from '../store/selectors/RoomsSelectors';
 import useStore from '../store/Store';
 import { STREAM_TYPE } from '../types/store/ActiveMeetingTypes';
-import { MeetingParticipantMap } from '../types/store/MeetingTypes';
+import { MediaConnectionState } from '../types/store/MeetingMediaTypes';
 import { RoomType } from '../types/store/RoomTypes';
 
 const useGeneralMeetingControls = (meetingId: string): void => {
@@ -43,9 +46,9 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 	);
 
 	const isMeetingActive = useStore((store) => getMeetingActiveByMeetingId(store, meetingId));
-	const meetingParticipants: MeetingParticipantMap | undefined = useStore((store) =>
-		getMeetingParticipants(store, meetingId)
-	);
+	const mediaParticipants = useStore((store) => getMediaParticipants(store, meetingId));
+	const mediaConnectionState = useStore(getMediaConnectionState);
+	const joinScreenChecked = useRef(false);
 	const setPinnedTile = useStore((store) => store.setPinnedTile);
 	const meetingDisconnection = useStore((store) => store.meetingDisconnection);
 	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
@@ -104,18 +107,18 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 
 	// Pin screen share tile if I join a meeting with it (to do only once after join)
 	useEffect(() => {
-		const screenShareParticipant = find(
-			meetingParticipants,
-			(user) => user.screenStreamOn === true
-		);
-		if (screenShareParticipant) {
+		if (joinScreenChecked.current || mediaConnectionState !== MediaConnectionState.CONNECTED) {
+			return;
+		}
+		joinScreenChecked.current = true;
+		const screenShareUserId = findKey(mediaParticipants, (state) => state.screen);
+		if (screenShareUserId) {
 			setPinnedTile({
-				userId: screenShareParticipant.userId,
+				userId: screenShareUserId,
 				type: STREAM_TYPE.SCREEN
 			});
 		}
-		// eslint-disable-next-line
-	}, [setPinnedTile]);
+	}, [mediaConnectionState, mediaParticipants, setPinnedTile]);
 
 	// Disconnect user if he joins the meeting with other session
 	const meetingParticipantClashedHandler = useCallback(

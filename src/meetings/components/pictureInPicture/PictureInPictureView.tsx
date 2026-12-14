@@ -11,17 +11,16 @@ import { useTranslation } from 'react-i18next';
 
 import useMediaDevices from '../../../hooks/useMediaDevices';
 import useTilesOrder from '../../../hooks/useTilesOrder';
-import { updateAudioStreamStatus } from '../../../network';
 import {
 	getSelectedAudioDeviceId,
 	getSelectedVideoDeviceId
 } from '../../../store/selectors/ActiveMeetingSelectors';
-import { getNameOfFirstTalkingUser } from '../../../store/selectors/MeetingMediaSelectors';
 import {
-	getMeeting,
+	getNameOfFirstTalkingUser,
 	getParticipantAudioStatus,
 	getParticipantVideoStatus
-} from '../../../store/selectors/MeetingSelectors';
+} from '../../../store/selectors/MeetingMediaSelectors';
+import { getMeeting } from '../../../store/selectors/MeetingSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
@@ -79,25 +78,16 @@ const PictureInPictureView = (): ReactElement => {
 		async (event: { stopPropagation: () => void }) => {
 			event.stopPropagation();
 			try {
-				if (!audioStatus) {
-					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
-					await updateAudioStreamStatus(meetingId!, !audioStatus);
-				} else {
+				if (audioStatus) {
 					mediaSession?.muteMicrophone();
-					await updateAudioStreamStatus(meetingId!, !audioStatus);
+				} else {
+					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
 				}
 			} catch (e) {
-				// Roll back the local track state to keep it consistent
-				// with the server-side status that failed to update
-				if (audioStatus) {
-					mediaSession?.unmuteMicrophone(selectedAudioDeviceId).catch(() => undefined);
-				} else {
-					mediaSession?.muteMicrophone();
-				}
 				console.error(e);
 			}
 		},
-		[audioStatus, mediaSession, meetingId, selectedAudioDeviceId]
+		[audioStatus, mediaSession, selectedAudioDeviceId]
 	);
 
 	const toggleVideoStream = useCallback(

@@ -12,7 +12,11 @@ import MeetingSkeleton from './MeetingSkeleton';
 import { mockGoToInfoPage } from '../../hooks/__mocks__/useRouting';
 import * as api from '../../network/apis/MeetingsApi';
 import useStore from '../../store/Store';
-import { createMockMediaStream, createMockMediaStreamTrack } from '../../tests/createLiveKitMock';
+import {
+	createMockMediaStream,
+	createMockMediaStreamTrack,
+	setMockCallState
+} from '../../tests/createLiveKitMock';
 import {
 	createMockAttributesList,
 	createMockMeeting,
@@ -169,7 +173,7 @@ describe('Grid mode meeting view', () => {
 		await waitFor(() => {
 			act(() => {
 				store.addParticipant(meeting.id, user4Participant);
-				store.changeStreamStatus(meeting.id, user3.id, STREAM_TYPE.SCREEN, true);
+				setMockCallState(meeting.id, user3.id, { screen: true });
 				store.setPinnedTile({ userId: user3.id, type: STREAM_TYPE.SCREEN });
 			});
 		});
@@ -180,6 +184,7 @@ describe('Grid mode meeting view', () => {
 		await waitFor(() => {
 			act(() => {
 				store.removeParticipant(meeting.id, user3.id);
+				store.removeMediaParticipant(meeting.id, user3.id);
 			});
 		});
 

@@ -29,6 +29,8 @@ describe('Meeting media slice', () => {
 			meetingId,
 			connectionState: MediaConnectionState.CONNECTING,
 			tracks: {},
+			participants: {},
+			raisedHands: [],
 			connectionQuality: {},
 			talkingUsers: [],
 			audioPlaybackBlocked: false
@@ -170,5 +172,67 @@ describe('Meeting media slice', () => {
 	test('setAudioPlaybackBlocked stores the autoplay state', () => {
 		useStore.getState().setAudioPlaybackBlocked(meetingId, true);
 		expect(media()?.audioPlaybackBlocked).toBe(true);
+	});
+
+	describe('Call state', () => {
+		const off = { audio: false, video: false, screen: false };
+
+		test('setMediaParticipantState stores the state and keeps the screen start time', () => {
+			useStore.getState().setMediaParticipantState(meetingId, remoteUserId, off);
+			expect(media()?.participants[remoteUserId]).toStrictEqual({ ...off, screenSince: undefined });
+			useStore
+				.getState()
+				.setMediaParticipantState(meetingId, remoteUserId, { ...off, screen: true });
+			const screenSince = media()?.participants[remoteUserId]?.screenSince;
+			expect(screenSince).toBeDefined();
+			vi.advanceTimersByTime(1000);
+			useStore
+				.getState()
+				.setMediaParticipantState(meetingId, remoteUserId, { ...off, screen: true, audio: true });
+			expect(media()?.participants[remoteUserId]?.screenSince).toBe(screenSince);
+			useStore.getState().setMediaParticipantState(meetingId, remoteUserId, off);
+			expect(media()?.participants[remoteUserId]?.screenSince).toBeUndefined();
+		});
+
+		test('setMediaParticipantState keeps the same object when nothing changed', () => {
+			useStore.getState().setMediaParticipantState(meetingId, remoteUserId, off);
+			const participants = media()?.participants;
+			useStore.getState().setMediaParticipantState(meetingId, remoteUserId, off);
+			expect(media()?.participants).toBe(participants);
+		});
+
+		test('raised hands are ordered by the time they were raised', () => {
+			const store = useStore.getState();
+			store.setMediaParticipantState(meetingId, 'late', {
+				...off,
+				handRaisedAt: '2026-12-14T10:00:05.000Z'
+			});
+			store.setMediaParticipantState(meetingId, 'early', {
+				...off,
+				handRaisedAt: '2026-12-14T10:00:00.000Z'
+			});
+			store.setMediaParticipantState(meetingId, remoteUserId, off);
+			expect(media()?.raisedHands).toStrictEqual(['early', 'late']);
+			store.setMediaParticipantState(meetingId, 'early', off);
+			expect(media()?.raisedHands).toStrictEqual(['late']);
+		});
+
+		test('removeMediaParticipant and clearRemoteMedia drop the call state of remote users', () => {
+			const store = useStore.getState();
+			const raised = { ...off, handRaisedAt: '2026-12-14T10:00:00.000Z' };
+			store.setMediaParticipantState(meetingId, localUserId, raised);
+			store.setMediaParticipantState(meetingId, remoteUserId, raised);
+			store.setMediaParticipantState(meetingId, 'user2', raised);
+			store.removeMediaParticipant(meetingId, 'user2');
+			expect(Object.keys(media()?.participants ?? {})).toStrictEqual([localUserId, remoteUserId]);
+			store.clearRemoteMedia(meetingId, localUserId);
+			expect(Object.keys(media()?.participants ?? {})).toStrictEqual([localUserId]);
+			expect(media()?.raisedHands).toStrictEqual([localUserId]);
+		});
+
+		test('setMediaParticipantState is ignored for another meeting', () => {
+			useStore.getState().setMediaParticipantState(otherMeetingId, remoteUserId, off);
+			expect(media()?.participants).toStrictEqual({});
+		});
 	});
 });

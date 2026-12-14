@@ -19,10 +19,11 @@ export const meetingLeftEventHandler = (event: MeetingLeftEvent): void => {
 		state.removeParticipant(event.meetingId, event.userId);
 	}
 
-	if (isMeetingActive(event.meetingId)) {
-		if (event.reason === MeetingLeftReason.KICKED && isMyId(event.userId)) {
-			sendCustomEvent({ name: EventName.MEETING_PARTICIPANT_KICKED, data: event });
-		}
-		state.setUserWithHandRaised(event.userId, false);
+	if (
+		isMeetingActive(event.meetingId) &&
+		event.reason === MeetingLeftReason.KICKED &&
+		isMyId(event.userId)
+	) {
+		sendCustomEvent({ name: EventName.MEETING_PARTICIPANT_KICKED, data: event });
 	}
 };

@@ -9,13 +9,16 @@ This document tracks internal changes related to API versioning, renamed events,
 - **Videoserver**: meeting media goes through LiveKit with `livekit-client`. The UI joins the LiveKit room after the meeting join is accepted and leaves it with the meeting; the hand-written WebRTC layer (`src/network/webRTC`) is gone
 - **API**: New `GET /meetings/${meetingId}/media/connection` returning `{ path, token }`; the LiveKit signalling URL is `wss://<current host><path>`
 - **API**: Removed `PUT /meetings/${meetingId}/media/answer`, `/media/subscribe`, `/media/quality`, `/audio/offer` and the `iceRestart` endpoints; `PUT /meetings/${meetingId}/media` no longer carries an `sdp`
+- **API**: Call state comes from LiveKit. Removed `PUT /meetings/${meetingId}/media`; `POST /meetings/${meetingId}/join` has no body (the pre-join camera and microphone choices stay local and are applied when publishing); `PUT /meetings/${meetingId}/audio` is moderator-only (`{ enabled: false, userToModerate }`); participants no longer carry `audioStreamEnabled`, `videoStreamEnabled`, `screenStreamEnabled` and `handRaisedAt`
+- **LiveKit**: camera, microphone and screen icons follow the published and unmuted tracks; raised hands follow the `hand_raised_at` participant attribute (`PUT /meetings/${meetingId}/hand` is unchanged); a moderator mute arrives as a server data packet on topic `carbonio.moderation`
+- **WebSocket**: Removed `MeetingMediaStreamChanged`, `MeetingAudioStreamChanged`, `MeetingParticipantHandRaised` and `MeetingParticipantHandRaisedList`
 - **WebSocket**: Removed `MeetingAudioAnswered`, `MeetingSdpOffered`, `MeetingSdpAnswered`, `MeetingParticipantTalking`, `MeetingParticipantSubscribed`, `MeetingParticipantUplinkStatusChanged` and the `UplinkStatusUpdate` client message: tracks, talking state and connection quality come from LiveKit
 - **Attributes**: `videoSimulcastTiers` heights become the three VP8 simulcast layers published to LiveKit
 - Connection quality is no longer gated on the api version: LiveKit always provides it
 
 ### Affected Files
 
-- 'src/network/apis/MeetingsApi.ts' on functions `joinMeeting`, `getMediaConnection` and `updateMediaOffer`
+- 'src/network/apis/MeetingsApi.ts' on functions `joinMeeting`, `enterMeeting`, `getMediaConnection`, `muteParticipant` and `raiseHand`; `updateMediaOffer` and `updateAudioStreamStatus` removed
 - 'src/network/media/MeetingMediaSession.ts'
 - 'src/network/media/roomOptions.ts'
 - 'src/network/media/RemoteAudioPlayer.ts'

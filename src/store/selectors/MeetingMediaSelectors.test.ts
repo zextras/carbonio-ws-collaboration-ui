@@ -9,9 +9,16 @@ import { ConnectionQuality, Track } from 'livekit-client';
 import {
 	getAudioPlaybackBlocked,
 	getConnectionQualityLevel,
+	getHandRaisedList,
+	getMediaParticipants,
 	getMediaTrack,
 	getNameOfFirstTalkingUser,
+	getParticipantAudioStatus,
+	getParticipantScreenStatus,
+	getParticipantVideoStatus,
 	getTalkingList,
+	getUserHandRank,
+	getUserHasHandRaised,
 	getUserIsTalking,
 	isUnstableLevel
 } from './MeetingMediaSelectors';
@@ -141,5 +148,50 @@ describe('Meeting media selectors', () => {
 		expect(getAudioPlaybackBlocked(useStore.getState())).toBe(false);
 		useStore.getState().setAudioPlaybackBlocked(meetingId, true);
 		expect(getAudioPlaybackBlocked(useStore.getState())).toBe(true);
+	});
+
+	describe('Call state', () => {
+		const setState = (
+			userId: string,
+			state: Partial<Record<'audio' | 'video' | 'screen', boolean>> & { handRaisedAt?: string }
+		): void =>
+			useStore.getState().setMediaParticipantState(meetingId, userId, {
+				audio: false,
+				video: false,
+				screen: false,
+				...state
+			});
+
+		test('stream statuses come from the LiveKit call state of the same meeting', () => {
+			setState(remoteUserId, { audio: true, screen: true });
+			const store = useStore.getState();
+			expect(getParticipantAudioStatus(store, meetingId, remoteUserId)).toBe(true);
+			expect(getParticipantVideoStatus(store, meetingId, remoteUserId)).toBe(false);
+			expect(getParticipantScreenStatus(store, meetingId, remoteUserId)).toBe(true);
+			expect(getParticipantAudioStatus(store, 'otherMeetingId', remoteUserId)).toBe(false);
+			expect(getParticipantAudioStatus(store, meetingId, myUserId)).toBe(false);
+			expect(getMediaParticipants(store, meetingId)).toBe(store.meetingMedia?.participants);
+			expect(getMediaParticipants(store, 'otherMeetingId')).toBeUndefined();
+		});
+
+		test('hand selectors follow the raised hands order', () => {
+			setState(remoteUserId, { handRaisedAt: '2026-12-14T10:00:05.000Z' });
+			setState(myUserId, { handRaisedAt: '2026-12-14T10:00:00.000Z' });
+			const store = useStore.getState();
+			expect(getHandRaisedList(store)).toStrictEqual([myUserId, remoteUserId]);
+			expect(getUserHasHandRaised(store, remoteUserId)).toBe(true);
+			expect(getUserHandRank(store, myUserId)).toBe(1);
+			expect(getUserHandRank(store, remoteUserId)).toBe(2);
+			expect(getUserHandRank(store, 'nobody')).toBe(0);
+			expect(getUserHasHandRaised(store, 'nobody')).toBe(false);
+		});
+
+		test('hand selectors are empty without meeting media', () => {
+			useStore.getState().clearMeetingMedia(meetingId);
+			const store = useStore.getState();
+			expect(store.meetingMedia).toBeUndefined();
+			expect(getHandRaisedList(store)).toBeUndefined();
+			expect(getUserHasHandRaised(store, myUserId)).toBe(false);
+		});
 	});
 });

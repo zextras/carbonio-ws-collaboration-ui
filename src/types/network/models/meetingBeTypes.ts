@@ -21,11 +21,7 @@ export type MeetingBe = {
 
 export type MeetingParticipantBe = {
 	userId: string;
-	audioStreamEnabled?: boolean;
-	videoStreamEnabled?: boolean;
-	screenStreamEnabled?: boolean;
 	joinedAt: string;
-	handRaisedAt?: string;
 };
 
 export enum MeetingUserType {
@@ -48,11 +44,6 @@ export type CreateMeetingData = {
 export type MeetingUser = {
 	userId: string;
 	userType: MeetingUserType;
-};
-
-export type JoinSettings = {
-	audioStreamEnabled: boolean;
-	videoStreamEnabled: boolean;
 };
 
 export type MediaConnection = {

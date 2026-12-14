@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { STREAM_TYPE } from './ActiveMeetingTypes';
 import { MeetingBe, MeetingType } from '../network/models/meetingBeTypes';
 
 export type MeetingsSlice = {
@@ -15,12 +14,6 @@ export type MeetingsSlice = {
 	stopMeeting: (meetingId: string) => void;
 	addParticipant: (meetingId: string, participant: MeetingParticipant) => void;
 	removeParticipant: (meetingId: string, userId: string) => void;
-	changeStreamStatus: (
-		meetingId: string,
-		userId: string,
-		stream: STREAM_TYPE,
-		status: boolean
-	) => void;
 	setWaitingList: (meetingId: string, waitingList: string[]) => void;
 	addUserToWaitingList: (meetingId: string, userId: string) => void;
 	removeUserFromWaitingList: (meetingId: string, userId: string) => void;
@@ -52,10 +45,5 @@ export type MeetingParticipantMap = {
 
 export type MeetingParticipant = {
 	userId: string;
-	audioStreamOn?: boolean;
-	videoStreamOn?: boolean;
-	screenStreamOn?: boolean;
 	joinedAt: string;
-	dateScreenOn?: string;
-	handRaisedAt?: string;
 };

@@ -3,11 +3,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-only
  */
-import * as MeetingAudioStreamChangedEventHandler from './MeetingAudioStreamChangedEventHandler';
 import * as MeetingDeclinedEventHandler from './MeetingDeclinedEventHandler';
 import * as MeetingJoinedEventHandler from './MeetingJoinedEventHandler';
 import * as MeetingLeftEventHandler from './MeetingLeftEventHandler';
-import * as MeetingMediaStreamChangedEventHandler from './MeetingMediaStreamChangedEventHandler';
 import * as MeetingParticipantClashedEventHandler from './MeetingParticipantClashedEventHandler';
 import * as MeetingRecordingStartedEventHandler from './MeetingRecordingStartedEventHandler';
 import * as MeetingRecordingStoppedEventHandler from './MeetingRecordingStoppedEventHandler';
@@ -25,7 +23,6 @@ import {
 	MeetingCreatedEvent,
 	MeetingDeletedEvent
 } from '../../../types/network/websocket/wsMeetingEvents';
-import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 
 describe('wsMeetingEventsHandler', () => {
 	test('MEETING_CREATED event is handled', () => {
@@ -79,26 +76,6 @@ describe('wsMeetingEventsHandler', () => {
 		};
 		wsMeetingEventsHandler(event);
 		expect(useStore.getState().meetings.roomId).not.toBeDefined();
-	});
-
-	test('MEETING_AUDIO_STREAM_CHANGED event is handled', () => {
-		const event = { type: WsEventType.MEETING_AUDIO_STREAM_CHANGED };
-		const handler = vi.spyOn(
-			MeetingAudioStreamChangedEventHandler,
-			'meetingAudioStreamChangedEventHandler'
-		);
-		wsMeetingEventsHandler(event as WsEvent);
-		expect(handler).toHaveBeenCalledWith(event);
-	});
-
-	test('MEETING_MEDIA_STREAM_CHANGED event is handled', () => {
-		const event = { type: WsEventType.MEETING_MEDIA_STREAM_CHANGED, mediaType: STREAM_TYPE.SCREEN };
-		const handler = vi.spyOn(
-			MeetingMediaStreamChangedEventHandler,
-			'meetingMediaStreamChangedEventHandler'
-		);
-		wsMeetingEventsHandler(event as WsEvent);
-		expect(handler).toHaveBeenCalledWith(event);
 	});
 
 	test('MEETING_PARTICIPANT_CLASHED event is handled', () => {

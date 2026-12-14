@@ -174,8 +174,6 @@ export const createMockParticipants = (
 	fields?: Partial<MeetingParticipantBe>
 ): MeetingParticipantBe => ({
 	userId: 'userId',
-	audioStreamEnabled: false,
-	videoStreamEnabled: false,
 	joinedAt: timeStampString,
 	...fields
 });

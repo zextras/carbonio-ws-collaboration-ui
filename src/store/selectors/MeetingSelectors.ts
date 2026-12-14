@@ -6,6 +6,7 @@
 
 import { filter, find, reduce, size, some } from 'lodash';
 
+import { getParticipantScreenStatus } from './MeetingMediaSelectors';
 import { MeetingType } from '../../types/network/models/meetingBeTypes';
 import { STREAM_TYPE, TileData } from '../../types/store/ActiveMeetingTypes';
 import { Meeting, MeetingParticipantMap } from '../../types/store/MeetingTypes';
@@ -62,39 +63,6 @@ export const getNumberOfMeetingParticipantsByMeetingId = (
 	meetingId: string
 ): number => size(store.meetings[meetingId]?.participants);
 
-export const getParticipantAudioStatus = (
-	store: RootStore,
-	meetingId: string | undefined,
-	userId: string | undefined
-): boolean => {
-	if (!meetingId || !userId) return false;
-	const meeting = store.meetings[meetingId];
-	const participant = find(meeting?.participants, (participant) => participant.userId === userId);
-	return participant?.audioStreamOn ?? false;
-};
-
-export const getParticipantVideoStatus = (
-	store: RootStore,
-	meetingId: string | undefined,
-	userId: string | undefined
-): boolean => {
-	if (!meetingId || !userId) return false;
-	const meeting = store.meetings[meetingId];
-	const participant = find(meeting?.participants, (participant) => participant.userId === userId);
-	return participant?.videoStreamOn ?? false;
-};
-
-export const getParticipantScreenStatus = (
-	store: RootStore,
-	meetingId: string | undefined,
-	userId: string | undefined
-): boolean => {
-	if (!meetingId || !userId) return false;
-	const meeting = store.meetings[meetingId];
-	const participant = find(meeting?.participants, (participant) => participant.userId === userId);
-	return participant?.screenStreamOn ?? false;
-};
-
 const centralTileData: TileData = <TileData>{};
 
 export const getCentralTileData = (store: RootStore, meetingId: string): TileData | undefined => {
@@ -113,7 +81,9 @@ export const getCentralTileData = (store: RootStore, meetingId: string): TileDat
 	}
 	const myScreenIsEnabled = find(
 		meeting?.participants,
-		(participant) => participant.userId === store.session.id && participant.screenStreamOn === true
+		(participant) =>
+			participant.userId === store.session.id &&
+			getParticipantScreenStatus(store, meetingId, participant.userId)
 	);
 	if (myScreenIsEnabled) {
 		Object.assign(centralTileData, {
@@ -128,9 +98,8 @@ export const getCentralTileData = (store: RootStore, meetingId: string): TileDat
 export const getNumberOfTiles = (store: RootStore, meetingId: string): number => {
 	const meeting = store.meetings[meetingId];
 	if (meeting) {
-		const participantWithScreen = filter(
-			meeting.participants,
-			(participant) => participant.screenStreamOn === true
+		const participantWithScreen = filter(meeting.participants, (participant) =>
+			getParticipantScreenStatus(store, meetingId, participant.userId)
 		);
 		return size(meeting.participants) + size(participantWithScreen);
 	}

@@ -30,8 +30,6 @@ export enum WsEventType {
 	MEETING_PARTICIPANT_LEFT = 'MeetingParticipantLeft',
 	MEETING_STOPPED = 'MeetingStopped',
 	MEETING_DELETED = 'MeetingDeleted',
-	MEETING_AUDIO_STREAM_CHANGED = 'MeetingAudioStreamChanged',
-	MEETING_MEDIA_STREAM_CHANGED = 'MeetingMediaStreamChanged',
 	MEETING_PARTICIPANT_CLASHED = 'MeetingParticipantClashed',
 	MEETING_WAITING_PARTICIPANT_JOINED = 'MeetingWaitingParticipantJoined',
 	MEETING_WAITING_PARTICIPANT_ACCEPTED = 'MeetingWaitingParticipantAccepted',
@@ -39,8 +37,6 @@ export enum WsEventType {
 	MEETING_WAITING_PARTICIPANT_CLASHED = 'MeetingWaitingParticipantClashed',
 	MEETING_RECORDING_STARTED = 'MeetingRecordingStarted',
 	MEETING_RECORDING_STOPPED = 'MeetingRecordingStopped',
-	MEETING_PARTICIPANT_HAND_RAISED = 'MeetingParticipantHandRaised',
-	MEETING_PARTICIPANT_HAND_RAISED_LIST = 'MeetingParticipantHandRaisedList',
 	MEETING_DECLINED = 'MeetingDeclined'
 }
 

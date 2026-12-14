@@ -9,10 +9,8 @@ import { Container, Tooltip, Icon, Padding } from '@zextras/carbonio-design-syst
 import { useTranslation } from 'react-i18next';
 
 import MeetingParticipantMoreActions from './MeetingParticipantMoreActions';
-import {
-	getParticipantAudioStatus,
-	getRoomIdByMeetingId
-} from '../../../../store/selectors/MeetingSelectors';
+import { getParticipantAudioStatus } from '../../../../store/selectors/MeetingMediaSelectors';
+import { getRoomIdByMeetingId } from '../../../../store/selectors/MeetingSelectors';
 import { getOwnershipOfTheRoom } from '../../../../store/selectors/RoomsSelectors';
 import { getUserId } from '../../../../store/selectors/SessionSelectors';
 import useStore from '../../../../store/Store';

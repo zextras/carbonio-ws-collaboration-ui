@@ -9,8 +9,10 @@ import { Button, CreateSnackbarFn, Tooltip, useSnackbar } from '@zextras/carboni
 import { useTranslation } from 'react-i18next';
 
 import { raiseHand } from '../../../network';
-import { getUserHasHandRaised } from '../../../store/selectors/ActiveMeetingSelectors';
-import { getUserIsTalking } from '../../../store/selectors/MeetingMediaSelectors';
+import {
+	getUserHasHandRaised,
+	getUserIsTalking
+} from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';

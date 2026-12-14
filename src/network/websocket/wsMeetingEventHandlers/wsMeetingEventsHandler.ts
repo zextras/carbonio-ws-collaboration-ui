@@ -4,13 +4,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { meetingAudioStreamChangedEventHandler } from './MeetingAudioStreamChangedEventHandler';
 import { meetingDeclinedEventHandler } from './MeetingDeclinedEventHandler';
 import { meetingJoinedEventHandler } from './MeetingJoinedEventHandler';
 import { meetingLeftEventHandler } from './MeetingLeftEventHandler';
-import { meetingMediaStreamChangedEventHandler } from './MeetingMediaStreamChangedEventHandler';
 import { meetingParticipantClashedEventHandler } from './MeetingParticipantClashedEventHandler';
-import { meetingParticipantHandRaisedHandler } from './MeetingParticipantHandRaisedHandler';
 import { meetingRecordingStartedEventHandler } from './MeetingRecordingStartedEventHandler';
 import { meetingRecordingStoppedEventHandler } from './MeetingRecordingStoppedEventHandler';
 import { meetingStartedEventHandler } from './MeetingStartedEventHandler';
@@ -61,14 +58,6 @@ export const wsMeetingEventsHandler = (event: WsEvent): void => {
 			state.deleteMeeting(event.meetingId);
 			break;
 		}
-		case WsEventType.MEETING_AUDIO_STREAM_CHANGED: {
-			meetingAudioStreamChangedEventHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_MEDIA_STREAM_CHANGED: {
-			meetingMediaStreamChangedEventHandler(event);
-			break;
-		}
 		case WsEventType.MEETING_PARTICIPANT_CLASHED: {
 			meetingParticipantClashedEventHandler(event);
 			break;
@@ -95,14 +84,6 @@ export const wsMeetingEventsHandler = (event: WsEvent): void => {
 		}
 		case WsEventType.MEETING_RECORDING_STOPPED: {
 			meetingRecordingStoppedEventHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_PARTICIPANT_HAND_RAISED: {
-			meetingParticipantHandRaisedHandler(event);
-			break;
-		}
-		case WsEventType.MEETING_PARTICIPANT_HAND_RAISED_LIST: {
-			// event for mobile apps
 			break;
 		}
 		case WsEventType.MEETING_DECLINED: {

@@ -7,14 +7,15 @@
 
 import { produce } from 'immer';
 import { ConnectionQuality, Track } from 'livekit-client';
-import { forEach, isEqual, pick } from 'lodash';
+import { forEach, isEqual, keys, omit, pick, sortBy } from 'lodash';
 import { StateCreator } from 'zustand';
 
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import {
 	MediaConnectionState,
 	MeetingMedia,
-	MeetingMediaSlice
+	MeetingMediaSlice,
+	ParticipantCallState
 } from '../../types/store/MeetingMediaTypes';
 import { RootStore } from '../../types/store/StoreTypes';
 
@@ -22,6 +23,12 @@ export const mediaTrackKey = (userId: string, type: STREAM_TYPE): string => `${u
 
 const currentMedia = (draft: RootStore, meetingId: string): MeetingMedia | undefined =>
 	draft.meetingMedia?.meetingId === meetingId ? draft.meetingMedia : undefined;
+
+const updateRaisedHands = (media: MeetingMedia): void => {
+	const raised = keys(media.participants).filter((id) => media.participants[id].handRaisedAt);
+	const raisedHands = sortBy(raised, (id) => media.participants[id].handRaisedAt);
+	if (!isEqual(raisedHands, media.raisedHands)) media.raisedHands = raisedHands;
+};
 
 export const useMeetingMediaSlice: StateCreator<
 	RootStore,
@@ -37,6 +44,8 @@ export const useMeetingMediaSlice: StateCreator<
 					meetingId,
 					connectionState: MediaConnectionState.CONNECTING,
 					tracks: {},
+					participants: {},
+					raisedHands: [],
 					connectionQuality: {},
 					talkingUsers: [],
 					audioPlaybackBlocked: false
@@ -89,6 +98,28 @@ export const useMeetingMediaSlice: StateCreator<
 			}),
 			false,
 			'MEDIA/REMOVE_TRACK'
+		);
+	},
+	setMediaParticipantState: (
+		meetingId: string,
+		userId: string,
+		state: Omit<ParticipantCallState, 'screenSince'>
+	): void => {
+		set(
+			produce((draft: RootStore) => {
+				const media = currentMedia(draft, meetingId);
+				if (!media) return;
+				const previous = media.participants[userId];
+				const screenSince = state.screen
+					? (previous?.screenSince ?? new Date().toISOString())
+					: undefined;
+				const next: ParticipantCallState = { ...state, screenSince };
+				if (isEqual(previous, next)) return;
+				media.participants[userId] = next;
+				updateRaisedHands(media);
+			}),
+			false,
+			'MEDIA/SET_PARTICIPANT_STATE'
 		);
 	},
 	setMediaTrackMuted: (
@@ -144,6 +175,8 @@ export const useMeetingMediaSlice: StateCreator<
 				});
 				delete media.connectionQuality[userId];
 				media.talkingUsers = media.talkingUsers.filter((id) => id !== userId);
+				media.participants = omit(media.participants, userId);
+				updateRaisedHands(media);
 			}),
 			false,
 			'MEDIA/REMOVE_PARTICIPANT'
@@ -159,6 +192,8 @@ export const useMeetingMediaSlice: StateCreator<
 				);
 				media.tracks = pick(media.tracks, localKeys);
 				media.connectionQuality = pick(media.connectionQuality, [localUserId ?? '']);
+				media.participants = pick(media.participants, [localUserId ?? '']);
+				updateRaisedHands(media);
 				media.talkingUsers = [];
 			}),
 			false,

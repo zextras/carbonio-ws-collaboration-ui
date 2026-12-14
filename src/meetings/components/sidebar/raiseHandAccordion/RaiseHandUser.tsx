@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 
 import useAvatarUtilities from '../../../../hooks/useAvatarUtilities';
 import { raiseHand } from '../../../../network';
-import { getUserHandRank } from '../../../../store/selectors/ActiveMeetingSelectors';
+import { getUserHandRank } from '../../../../store/selectors/MeetingMediaSelectors';
 import { getRoomIdByMeetingId } from '../../../../store/selectors/MeetingSelectors';
 import { getOwnershipOfTheRoom } from '../../../../store/selectors/RoomsSelectors';
 import { getUserId } from '../../../../store/selectors/SessionSelectors';

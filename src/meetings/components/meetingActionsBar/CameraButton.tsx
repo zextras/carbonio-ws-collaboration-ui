@@ -21,7 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { MultiActionButton } from './MultiActionButton';
 import useBrowserPermission from '../../../hooks/useMediaDevices';
 import { getSelectedVideoDeviceId } from '../../../store/selectors/ActiveMeetingSelectors';
-import { getParticipantVideoStatus } from '../../../store/selectors/MeetingSelectors';
+import { getParticipantVideoStatus } from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';
@@ -101,7 +101,9 @@ const CameraButton = ({
 				} else {
 					await mediaSession?.startVideo(selectedVideoDeviceId);
 				}
-			} catch {
+			} catch (reason) {
+				console.error(reason);
+			} finally {
 				setButtonStatus(true);
 			}
 		},

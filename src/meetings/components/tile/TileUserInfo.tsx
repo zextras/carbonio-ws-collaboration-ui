@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import ConnectionQualityIndicator from './ConnectionQualityIndicator';
 import usePinnedTile from '../../../hooks/usePinnedTile';
-import { getUserHandRank } from '../../../store/selectors/ActiveMeetingSelectors';
+import { getUserHandRank } from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import { getIsUserGuest, getUserName } from '../../../store/selectors/UsersSelectors';
 import useStore from '../../../store/Store';

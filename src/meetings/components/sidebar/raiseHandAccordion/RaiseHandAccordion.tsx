@@ -25,10 +25,8 @@ import useEventListener, {
 	MeetingParticipantRaiseHandEvent
 } from '../../../../hooks/useEventListener';
 import { raiseHand } from '../../../../network';
-import {
-	getHandRaisedList,
-	getRaiseHandAccordionStatus
-} from '../../../../store/selectors/ActiveMeetingSelectors';
+import { getRaiseHandAccordionStatus } from '../../../../store/selectors/ActiveMeetingSelectors';
+import { getHandRaisedList } from '../../../../store/selectors/MeetingMediaSelectors';
 import { getRoomIdByMeetingId } from '../../../../store/selectors/MeetingSelectors';
 import { getOwnershipOfTheRoom } from '../../../../store/selectors/RoomsSelectors';
 import { getUserId } from '../../../../store/selectors/SessionSelectors';
@@ -77,9 +75,9 @@ const RaiseHandAccordion: FC<RaiseHandAccordionProps> = ({ meetingId }) => {
 
 	const handleRaiseHandEvent = useCallback(
 		(event: CustomEvent<MeetingParticipantRaiseHandEvent['data']> | undefined) => {
-			const { raised, userId, moderatorId } = event?.detail ?? {};
+			const { raised, userId, loweredByModerator } = event?.detail ?? {};
 			const isSomeoneElseRaising = raised && amIModerator && userId !== myUserId;
-			const isMyHandLoweredByModerator = !raised && userId === myUserId && moderatorId;
+			const isMyHandLoweredByModerator = !raised && userId === myUserId && loweredByModerator;
 
 			if (isSomeoneElseRaising) setSomeoneRaisedHandSnackbar(true);
 

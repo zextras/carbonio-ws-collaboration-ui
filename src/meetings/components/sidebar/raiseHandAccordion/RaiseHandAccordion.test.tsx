@@ -10,8 +10,8 @@ import { act, screen } from '@testing-library/react';
 
 import RaiseHandAccordion from './RaiseHandAccordion';
 import { EventName, sendCustomEvent } from '../../../../hooks/useEventListener';
-import { wsEventsHandler } from '../../../../network/websocket/wsEventsHandler';
 import useStore from '../../../../store/Store';
+import { setMockCallState } from '../../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockMember,
@@ -21,12 +21,14 @@ import {
 import { setup } from '../../../../tests/test-utils';
 import { MeetingBe, MeetingType } from '../../../../types/network/models/meetingBeTypes';
 import { RoomBe } from '../../../../types/network/models/roomBeTypes';
-import { WsEventType } from '../../../../types/network/websocket/wsEvents';
 import { MeetingAccordionType } from '../../../../types/store/ActiveMeetingTypes';
 import { RoomType } from '../../../../types/store/RoomTypes';
 
 const user1 = createMockUser({ id: 'user1', name: 'user1' });
 const user2 = createMockUser({ id: 'user2', name: 'user2' });
+
+const raisedAt = (seconds: number): string =>
+	new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
 
 const room: RoomBe = createMockRoom({
 	type: RoomType.TEMPORARY,
@@ -53,10 +55,9 @@ beforeEach(() => {
 
 describe('RaiseHandAccordion', () => {
 	test('is visible if users raised their hands', () => {
-		const store = useStore.getState();
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
-			store.setUserWithHandRaised(user2.id, true);
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
 		});
 		expect(screen.getByText(/1 raised hands/i)).toBeInTheDocument();
 	});
@@ -67,11 +68,9 @@ describe('RaiseHandAccordion', () => {
 	});
 
 	test('toggles open and closed state', async () => {
-		const store = useStore.getState();
-
 		const { user } = setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
-			store.setUserWithHandRaised(user2.id, true);
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
 		});
 		const iconUp = 'icon: ChevronUp';
 		const iconDown = 'icon: ChevronDown';
@@ -84,12 +83,22 @@ describe('RaiseHandAccordion', () => {
 	});
 
 	test('are rendered in the list', () => {
-		const store = useStore.getState();
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
-			store.setUserWithHandRaised(user2.id, true);
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
 		});
 		expect(screen.getByTestId('icon: Hand')).toBeInTheDocument();
+	});
+
+	test('the order of the list follows handRaisedAt', () => {
+		setup(<RaiseHandAccordion meetingId={meeting.id} />);
+		act(() => {
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(20) });
+			setMockCallState(meeting.id, user1.id, { handRaisedAt: raisedAt(10) });
+		});
+		expect(screen.getByText(/2 raised hands/i)).toBeInTheDocument();
+		const names = screen.getAllByText(/^user[12]$/).map((element) => element.textContent);
+		expect(names).toStrictEqual(['user1', 'user2']);
 	});
 });
 
@@ -97,12 +106,10 @@ describe('Snackbar notifications', () => {
 	test('shows snackbar when another user raises hand', () => {
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
-			wsEventsHandler({
-				type: WsEventType.MEETING_PARTICIPANT_HAND_RAISED,
-				userId: user2.id,
-				sentDate: new Date().toISOString(),
-				meetingId: meeting.id,
-				raised: true
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
+			sendCustomEvent({
+				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
+				data: { userId: user2.id, raised: true }
 			});
 		});
 		expect(screen.getByText(/Someone raised his hand/i)).toBeInTheDocument();
@@ -112,46 +119,62 @@ describe('Snackbar notifications', () => {
 		const store = useStore.getState();
 		act(() => {
 			store.setLoginInfo({ id: user2.id, name: 'user2' });
-			store.setUserWithHandRaised(user2.id, true);
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
 		});
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
 			sendCustomEvent({
 				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
-				data: {
-					type: WsEventType.MEETING_PARTICIPANT_HAND_RAISED,
-					userId: user2.id,
-					sentDate: new Date().toISOString(),
-					meetingId: meeting.id,
-					raised: false,
-					moderatorId: user1.id
-				}
+				data: { userId: user2.id, raised: false, loweredByModerator: true }
 			});
 		});
 		expect(screen.getByText(/A moderator lowered your hand/i)).toBeInTheDocument();
 	});
 
+	test("doesn't show the moderator snackbar when you lower your own hand", () => {
+		const store = useStore.getState();
+		act(() => {
+			store.setLoginInfo({ id: user2.id, name: 'user2' });
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
+		});
+		setup(<RaiseHandAccordion meetingId={meeting.id} />);
+		act(() => {
+			sendCustomEvent({
+				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
+				data: { userId: user2.id, raised: false, loweredByModerator: false }
+			});
+		});
+		expect(screen.queryByText(/A moderator lowered your hand/i)).not.toBeInTheDocument();
+	});
+
+	test("doesn't show the moderator snackbar when a moderator lowers someone else's hand", () => {
+		setup(<RaiseHandAccordion meetingId={meeting.id} />);
+		act(() => {
+			sendCustomEvent({
+				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
+				data: { userId: user2.id, raised: false, loweredByModerator: true }
+			});
+		});
+		expect(screen.queryByText(/A moderator lowered your hand/i)).not.toBeInTheDocument();
+	});
+
 	test('closes snackbar when hand is lowered', () => {
 		setup(<RaiseHandAccordion meetingId={meeting.id} />);
 		act(() => {
-			wsEventsHandler({
-				type: WsEventType.MEETING_PARTICIPANT_HAND_RAISED,
-				userId: user2.id,
-				sentDate: new Date().toISOString(),
-				meetingId: meeting.id,
-				raised: true
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: raisedAt(1) });
+			sendCustomEvent({
+				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
+				data: { userId: user2.id, raised: true }
 			});
 		});
 
 		expect(screen.getByText(/Someone raised his hand/i)).toBeInTheDocument();
 
 		act(() => {
-			wsEventsHandler({
-				type: WsEventType.MEETING_PARTICIPANT_HAND_RAISED,
-				userId: user2.id,
-				sentDate: new Date().toISOString(),
-				meetingId: meeting.id,
-				raised: false
+			setMockCallState(meeting.id, user2.id, { handRaisedAt: undefined });
+			sendCustomEvent({
+				name: EventName.MEETING_PARTICIPANT_RAISE_HAND,
+				data: { userId: user2.id, raised: false }
 			});
 		});
 		expect(screen.queryByText(/Someone raised his hand/i)).not.toBeInTheDocument();

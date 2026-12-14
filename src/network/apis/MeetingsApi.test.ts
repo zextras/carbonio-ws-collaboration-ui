@@ -23,29 +23,26 @@ import {
 	leaveWaitingRoom,
 	listMeetings,
 	kickParticipant,
+	muteParticipant,
+	raiseHand,
 	startMeeting,
 	startRecording,
 	stopMeeting,
-	stopRecording,
-	updateAudioStreamStatus,
-	updateMediaOffer
+	stopRecording
 } from './MeetingsApi';
 import useStore from '../../store/Store';
 import { getMockRoom } from '../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockMember,
-	createMockParticipants,
 	createMockRoom,
 	createMockUser
 } from '../../tests/createMock';
 import { MeetingType } from '../../types/network/models/meetingBeTypes';
-import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import { RoomType } from '../../types/store/RoomTypes';
 import { RootStore } from '../../types/store/StoreTypes';
 import { User, UserType } from '../../types/store/UserTypes';
 import { mockFetchAPI } from '../../utils/__mocks__/FetchUtils';
-import { dateToISODate } from '../../utils/dateUtils';
 import { RequestType } from '../../utils/FetchUtils';
 
 const meetingMock = createMockMeeting();
@@ -63,8 +60,6 @@ const ongoingMeetingSetup = (): void => {
 	store.addMeetings([meetingMock]);
 	store.addParticipant(meetingMock.id, {
 		userId: 'userId',
-		audioStreamOn: false,
-		videoStreamOn: false,
 		joinedAt: '2021-01-01T00:00:00.000Z'
 	});
 };
@@ -143,10 +138,7 @@ describe('Meetings API', () => {
 			{}
 		);
 
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/join`, RequestType.POST, {
-			audioStreamEnabled: false,
-			videoStreamEnabled: false
-		});
+		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/join`, RequestType.POST);
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}`, RequestType.GET);
 		// Check if store is correctly updated
@@ -192,11 +184,7 @@ describe('Meetings API', () => {
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(
 			`meetings/${scheduledMeetingMock.id}/join`,
-			RequestType.POST,
-			{
-				audioStreamEnabled: false,
-				videoStreamEnabled: false
-			}
+			RequestType.POST
 		);
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(
@@ -219,10 +207,7 @@ describe('Meetings API', () => {
 			{}
 		);
 
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/join`, RequestType.POST, {
-			audioStreamEnabled: false,
-			videoStreamEnabled: false
-		});
+		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/join`, RequestType.POST);
 	});
 
 	test('enterMeeting is called correctly when a meeting is already present but not active', async () => {
@@ -243,11 +228,7 @@ describe('Meetings API', () => {
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(
 			`meetings/${meetingNotActiveMock.id}/join`,
-			RequestType.POST,
-			{
-				audioStreamEnabled: false,
-				videoStreamEnabled: false
-			}
+			RequestType.POST
 		);
 	});
 
@@ -277,11 +258,7 @@ describe('Meetings API', () => {
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(
 			`meetings/${scheduledMeetingMock.id}/join`,
-			RequestType.POST,
-			{
-				audioStreamEnabled: false,
-				videoStreamEnabled: false
-			}
+			RequestType.POST
 		);
 	});
 
@@ -433,61 +410,13 @@ describe('Meetings API', () => {
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}`, RequestType.DELETE);
 	});
 
-	test('updateAudioStreamStatus is called to set audio enabled', async () => {
+	test('muteParticipant sends the moderator mute request for the given user', async () => {
 		ongoingMeetingSetup();
-		await updateAudioStreamStatus(meetingMock.id, true);
+		await muteParticipant(meetingMock.id, 'userToMute');
 
 		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/audio`, RequestType.PUT, {
-			enabled: true
-		});
-	});
-
-	test('updateAudioStreamStatus is called to set audio disabled', async () => {
-		ongoingMeetingSetup();
-		await updateAudioStreamStatus(meetingMock.id, false);
-
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/audio`, RequestType.PUT, {
-			enabled: false
-		});
-	});
-
-	test('updateVideoStreamStatus is called to set video enabled', async () => {
-		ongoingMeetingSetup();
-		await updateMediaOffer(meetingMock.id, STREAM_TYPE.VIDEO, true);
-
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/media`, RequestType.PUT, {
-			type: STREAM_TYPE.VIDEO,
-			enabled: true
-		});
-	});
-
-	test('updateVideoStreamStatus is called to set video disabled', async () => {
-		ongoingMeetingSetup();
-		await updateMediaOffer(meetingMock.id, STREAM_TYPE.VIDEO, false);
-
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/media`, RequestType.PUT, {
-			type: STREAM_TYPE.VIDEO,
-			enabled: false
-		});
-	});
-
-	test('updateScreenStreamStatus is called to set screen share enabled', async () => {
-		ongoingMeetingSetup();
-		await updateMediaOffer(meetingMock.id, STREAM_TYPE.SCREEN, true);
-
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/media`, RequestType.PUT, {
-			type: STREAM_TYPE.SCREEN,
-			enabled: true
-		});
-	});
-
-	test('updateScreenStreamStatus is called to set screen share disabled', async () => {
-		ongoingMeetingSetup();
-		await updateMediaOffer(meetingMock.id, STREAM_TYPE.SCREEN, false);
-
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/media`, RequestType.PUT, {
-			type: STREAM_TYPE.SCREEN,
-			enabled: false
+			enabled: false,
+			userToModerate: 'userToMute'
 		});
 	});
 
@@ -592,36 +521,86 @@ describe('Meetings API', () => {
 		expect(mockFetchAPI).toHaveBeenCalledWith(`public/meetings/${meetingMock.id}`, RequestType.GET);
 	});
 
-	test('User joins a meeting where some participants have raised their hands', async () => {
+	test('joinMeeting sends the join request without a body and keeps the settings as local intent', async () => {
 		mockFetchAPI.mockResolvedValueOnce({ status: 'ACCEPTED' });
 		mockFetchAPI.mockResolvedValueOnce(null); // fetchTurnIceServers → TURN not configured → []
 		mockFetchAPI.mockResolvedValueOnce(mediaConnection);
-		const meeting = createMockMeeting({
-			participants: [
-				createMockParticipants({ userId: 'user1' }),
-				createMockParticipants({
-					userId: 'user2',
-					handRaisedAt: dateToISODate('2023-01-01T00:10:02.000Z')
-				}),
-				createMockParticipants({
-					userId: 'user3',
-					handRaisedAt: dateToISODate('2023-01-01T00:10:03.000Z')
-				}),
-				createMockParticipants({
-					userId: 'user4',
-					handRaisedAt: dateToISODate('2023-01-01T00:10:01.000Z')
-				})
-			]
+		mockFetchAPI.mockResolvedValueOnce(meetingMock);
+		const meetingConnection = vi.spyOn(useStore.getState(), 'meetingConnection');
+
+		await joinMeeting(
+			meetingMock.id,
+			{ audioStreamEnabled: true, videoStreamEnabled: false },
+			{ audioDevice: 'audioId', videoDevice: 'videoId' }
+		);
+
+		const joinCall = mockFetchAPI.mock.calls.find(
+			([url]) => url === `meetings/${meetingMock.id}/join`
+		);
+		expect(joinCall).toStrictEqual([`meetings/${meetingMock.id}/join`, RequestType.POST]);
+		expect(meetingConnection).toHaveBeenCalledWith(
+			meetingMock.id,
+			{ enabled: true, deviceId: 'audioId' },
+			{ enabled: false, deviceId: 'videoId' }
+		);
+		expect(useStore.getState().activeMeeting?.localStreams).toStrictEqual({
+			selectedAudioDeviceId: 'audioId',
+			selectedVideoDeviceId: 'videoId'
 		});
-		mockFetchAPI.mockResolvedValueOnce(meeting);
+	});
+
+	test('joinMeeting does not store the hands of the participants that joined before', async () => {
+		mockFetchAPI.mockResolvedValueOnce({ status: 'ACCEPTED' });
+		mockFetchAPI.mockResolvedValueOnce(null); // fetchTurnIceServers → TURN not configured → []
+		mockFetchAPI.mockResolvedValueOnce(mediaConnection);
+		mockFetchAPI.mockResolvedValueOnce(meetingMock);
 		await joinMeeting(meetingMock.id, { audioStreamEnabled: false, videoStreamEnabled: false }, {});
-		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/join`, RequestType.POST, {
-			audioStreamEnabled: false,
-			videoStreamEnabled: false
+
+		expect(useStore.getState().meetingMedia?.raisedHands).toStrictEqual([]);
+	});
+
+	test('raiseHand is called correctly to raise the own hand', async () => {
+		useStore.getState().meetingConnection(meetingMock.id);
+		const expectOwnHandLowered = vi.spyOn(
+			useStore.getState().activeMeeting!.mediaSession,
+			'expectOwnHandLowered'
+		);
+		await raiseHand(meetingMock.id, true);
+
+		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/hand`, RequestType.PUT, {
+			raised: true,
+			userToModerate: undefined
 		});
-		const store = useStore.getState();
-		expect(store.activeMeeting?.usersWithHandRaised[0]).toBe('user4');
-		expect(store.activeMeeting?.usersWithHandRaised[1]).toBe('user2');
-		expect(store.activeMeeting?.usersWithHandRaised[2]).toBe('user3');
+		expect(expectOwnHandLowered).not.toHaveBeenCalled();
+	});
+
+	test('raiseHand lowering the own hand expects the LiveKit hand to be lowered by the user', async () => {
+		useStore.getState().meetingConnection(meetingMock.id);
+		const expectOwnHandLowered = vi.spyOn(
+			useStore.getState().activeMeeting!.mediaSession,
+			'expectOwnHandLowered'
+		);
+		await raiseHand(meetingMock.id, false);
+
+		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/hand`, RequestType.PUT, {
+			raised: false,
+			userToModerate: undefined
+		});
+		expect(expectOwnHandLowered).toHaveBeenCalledTimes(1);
+	});
+
+	test('raiseHand lowering the hand of another user does not expect an own hand lowering', async () => {
+		useStore.getState().meetingConnection(meetingMock.id);
+		const expectOwnHandLowered = vi.spyOn(
+			useStore.getState().activeMeeting!.mediaSession,
+			'expectOwnHandLowered'
+		);
+		await raiseHand(meetingMock.id, false, 'otherUserId');
+
+		expect(mockFetchAPI).toHaveBeenCalledWith(`meetings/${meetingMock.id}/hand`, RequestType.PUT, {
+			raised: false,
+			userToModerate: 'otherUserId'
+		});
+		expect(expectOwnHandLowered).not.toHaveBeenCalled();
 	});
 });

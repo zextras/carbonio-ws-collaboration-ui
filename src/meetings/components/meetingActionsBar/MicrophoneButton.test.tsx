@@ -12,7 +12,7 @@ import MicrophoneButton from './MicrophoneButton';
 import * as api from '../../../network/apis/MeetingsApi';
 import * as TurnCredentials from '../../../network/media/TurnCredentials';
 import useStore from '../../../store/Store';
-import { getMockRoom, MockLiveKitRoom } from '../../../tests/createLiveKitMock';
+import { getMockRoom, MockLiveKitRoom, setMockCallState } from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup, setup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
@@ -39,10 +39,10 @@ const activeMeetingSetup = (audioStreamOn: boolean): void => {
 	store.addMeetings([mockMeeting]);
 	store.addParticipant(mockMeeting.id, {
 		userId: 'userId',
-		audioStreamOn,
 		joinedAt: ''
 	});
 	store.meetingConnection(mockMeeting.id);
+	setMockCallState(mockMeeting.id, 'userId', { audio: audioStreamOn });
 };
 
 const connectMediaSession = async (): Promise<MockLiveKitRoom> => {
@@ -120,12 +120,16 @@ describe('Microphone button', () => {
 		expect(await screen.findByTestId(buttonDataTestId)).toBeDisabled();
 	});
 
-	test('Microphone button is disabled while enabling audio and re-enabled when stream status updates', async () => {
+	test('Microphone button is disabled while enabling audio and re-enabled when the session call completes', async () => {
 		activeMeetingSetup(false);
-		vi.spyOn(api, 'updateAudioStreamStatus').mockResolvedValue({} as Response);
-
+		let resolveUnmute: () => void = () => undefined;
 		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
-		vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
+		const unmuteMicrophone = vi.spyOn(mediaSession!, 'unmuteMicrophone').mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveUnmute = resolve;
+				})
+		);
 
 		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
 		const microphoneButton = await screen.findByTestId(buttonDataTestId);
@@ -133,19 +137,34 @@ describe('Microphone button', () => {
 
 		await user.click(microphoneButton);
 		expect(microphoneButton).toBeDisabled();
+		await waitFor(() => expect(unmuteMicrophone).toHaveBeenCalled());
+		expect(microphoneButton).toBeDisabled();
 
-		act(() => {
-			useStore.getState().changeStreamStatus(mockMeeting.id, 'userId', STREAM_TYPE.AUDIO, true);
+		await act(async () => {
+			resolveUnmute();
 		});
 		expect(microphoneButton).toBeEnabled();
 	});
 
-	test('Microphone button is re-enabled when updateAudioStreamStatus fails on enabling', async () => {
+	test('Microphone button unmutes the selected microphone and does not call the REST API', async () => {
 		activeMeetingSetup(false);
-		vi.spyOn(api, 'updateAudioStreamStatus').mockRejectedValue(controlledError);
-
+		useStore.getState().setSelectedDeviceId(STREAM_TYPE.AUDIO, 'micId');
 		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
-		vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
+		const unmuteMicrophone = vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
+		const fetchSpy = vi.spyOn(global, 'fetch');
+
+		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
+		const microphoneButton = await screen.findByTestId(buttonDataTestId);
+		await waitFor(() => expect(microphoneButton).toBeEnabled());
+
+		await user.click(microphoneButton);
+		expect(unmuteMicrophone).toHaveBeenCalledWith('micId');
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
+	test('Microphone button mutes the microphone through the session when audio is on', async () => {
+		activeMeetingSetup(true);
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
 		const muteMicrophone = vi.spyOn(mediaSession!, 'muteMicrophone').mockImplementation(() => {});
 
 		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
@@ -153,32 +172,28 @@ describe('Microphone button', () => {
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
 
 		await user.click(microphoneButton);
+		expect(muteMicrophone).toHaveBeenCalledTimes(1);
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
-		// The local track state is rolled back to muted
-		expect(muteMicrophone).toHaveBeenCalled();
 	});
 
-	test('Microphone button is re-enabled when updateAudioStreamStatus fails on disabling', async () => {
-		activeMeetingSetup(true);
-		vi.spyOn(api, 'updateAudioStreamStatus').mockRejectedValue(controlledError);
-
+	test('Microphone button is re-enabled when unmuteMicrophone is rejected', async () => {
+		activeMeetingSetup(false);
 		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
-		vi.spyOn(mediaSession!, 'muteMicrophone').mockImplementation(() => {});
-		const unmuteMicrophone = vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
+		const unmuteMicrophone = vi
+			.spyOn(mediaSession!, 'unmuteMicrophone')
+			.mockRejectedValue(controlledError);
 
 		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
 		const microphoneButton = await screen.findByTestId(buttonDataTestId);
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
 
 		await user.click(microphoneButton);
+		await waitFor(() => expect(unmuteMicrophone).toHaveBeenCalled());
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
-		// The local track state is rolled back to unmuted
-		expect(unmuteMicrophone).toHaveBeenCalled();
 	});
 
 	test('Microphone button is re-enabled and the audio flag stays off when the microphone cannot be published', async () => {
 		activeMeetingSetup(false);
-		const updateAudioStreamStatus = vi.spyOn(api, 'updateAudioStreamStatus');
 		const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
 		room.localParticipant.publishTrack.mockRejectedValue(controlledError);
 		await connectMediaSession();
@@ -197,6 +212,6 @@ describe('Microphone button', () => {
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
 		expect(room.localParticipant.publishTrack).toHaveBeenCalledTimes(2);
 		expect(room.localParticipant.getTrackPublication(Track.Source.Microphone)).toBeUndefined();
-		expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+		expect(useStore.getState().meetingMedia?.participants.userId.audio).toBe(false);
 	});
 });

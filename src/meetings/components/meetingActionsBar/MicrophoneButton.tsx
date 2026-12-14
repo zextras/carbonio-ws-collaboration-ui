@@ -21,9 +21,8 @@ import { useTranslation } from 'react-i18next';
 
 import { MultiActionButton } from './MultiActionButton';
 import useMediaDevices from '../../../hooks/useMediaDevices';
-import { updateAudioStreamStatus } from '../../../network';
 import { getSelectedAudioDeviceId } from '../../../store/selectors/ActiveMeetingSelectors';
-import { getParticipantAudioStatus } from '../../../store/selectors/MeetingSelectors';
+import { getParticipantAudioStatus } from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';
@@ -93,25 +92,18 @@ const MicrophoneButton = ({
 			event.stopPropagation();
 			setButtonStatus(false);
 			try {
-				if (!audioStatus) {
-					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
-					await updateAudioStreamStatus(meetingId!, !audioStatus);
-				} else {
-					mediaSession?.muteMicrophone();
-					await updateAudioStreamStatus(meetingId!, !audioStatus);
-				}
-			} catch {
-				// Roll back the local track state to keep it consistent
-				// with the server-side status that failed to update
 				if (audioStatus) {
-					mediaSession?.unmuteMicrophone(selectedAudioDeviceId).catch(() => undefined);
-				} else {
 					mediaSession?.muteMicrophone();
+				} else {
+					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
 				}
+			} catch (reason) {
+				console.error(reason);
+			} finally {
 				setButtonStatus(true);
 			}
 		},
-		[audioStatus, mediaSession, meetingId, selectedAudioDeviceId]
+		[audioStatus, mediaSession, selectedAudioDeviceId]
 	);
 
 	const tooltipLabel = useMemo(() => {

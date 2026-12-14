@@ -10,7 +10,8 @@ import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import {
 	ConnectionQualityLevel,
 	MediaConnectionState,
-	MediaTrack
+	MediaTrack,
+	ParticipantCallState
 } from '../../types/store/MeetingMediaTypes';
 import { RootStore } from '../../types/store/StoreTypes';
 import { mediaTrackKey } from '../slices/MeetingMediaSlice';
@@ -78,3 +79,56 @@ export const getUserIsTalking = (store: RootStore, userId: string): boolean =>
 
 export const getAudioPlaybackBlocked = (store: RootStore): boolean =>
 	!!store.meetingMedia?.audioPlaybackBlocked;
+
+const getCallState = (
+	store: RootStore,
+	meetingId: string | undefined,
+	userId: string | undefined
+): ParticipantCallState | undefined =>
+	meetingId && userId && store.meetingMedia?.meetingId === meetingId
+		? store.meetingMedia.participants[userId]
+		: undefined;
+
+export const getMediaParticipants = (
+	store: RootStore,
+	meetingId: string | undefined
+): Record<string, ParticipantCallState> | undefined =>
+	meetingId && store.meetingMedia?.meetingId === meetingId
+		? store.meetingMedia.participants
+		: undefined;
+
+export const getParticipantAudioStatus = (
+	store: RootStore,
+	meetingId: string | undefined,
+	userId: string | undefined
+): boolean => getCallState(store, meetingId, userId)?.audio ?? false;
+
+export const getParticipantVideoStatus = (
+	store: RootStore,
+	meetingId: string | undefined,
+	userId: string | undefined
+): boolean => getCallState(store, meetingId, userId)?.video ?? false;
+
+export const getParticipantScreenStatus = (
+	store: RootStore,
+	meetingId: string | undefined,
+	userId: string | undefined
+): boolean => getCallState(store, meetingId, userId)?.screen ?? false;
+
+export const getParticipantScreenSince = (
+	store: RootStore,
+	meetingId: string | undefined,
+	userId: string | undefined
+): string | undefined => getCallState(store, meetingId, userId)?.screenSince;
+
+export const getUserHasHandRaised = (store: RootStore, userId: string): boolean =>
+	!!store.meetingMedia?.participants[userId]?.handRaisedAt;
+
+// 0 means that the user is not found in the array
+export const getUserHandRank = (store: RootStore, userId: string): number => {
+	const index = store.meetingMedia?.raisedHands.indexOf(userId) ?? -1;
+	return index >= 0 ? index + 1 : 0;
+};
+
+export const getHandRaisedList = (store: RootStore): string[] | undefined =>
+	store.meetingMedia?.raisedHands;

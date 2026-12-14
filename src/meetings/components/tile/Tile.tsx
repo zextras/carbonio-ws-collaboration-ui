@@ -14,12 +14,13 @@ import TileHoverContainer, { HoverContainer } from './TileHoverContainer';
 import TileUserInfo from './TileUserInfo';
 import useMuteForAll from '../../../hooks/useMuteForAll';
 import usePinnedTile from '../../../hooks/usePinnedTile';
-import { getUserHasHandRaised } from '../../../store/selectors/ActiveMeetingSelectors';
-import { getMediaTrack, getUserIsTalking } from '../../../store/selectors/MeetingMediaSelectors';
 import {
+	getMediaTrack,
 	getParticipantAudioStatus,
-	getParticipantVideoStatus
-} from '../../../store/selectors/MeetingSelectors';
+	getParticipantVideoStatus,
+	getUserHasHandRaised,
+	getUserIsTalking
+} from '../../../store/selectors/MeetingMediaSelectors';
 import useStore from '../../../store/Store';
 import { Z_INDEX_RANK } from '../../../types/generics';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';

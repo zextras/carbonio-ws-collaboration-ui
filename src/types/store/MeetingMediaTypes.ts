@@ -22,10 +22,20 @@ export type MediaTrack = {
 	muted: boolean;
 };
 
+export type ParticipantCallState = {
+	audio: boolean;
+	video: boolean;
+	screen: boolean;
+	screenSince?: string;
+	handRaisedAt?: string;
+};
+
 export type MeetingMedia = {
 	meetingId: string;
 	connectionState: MediaConnectionState;
 	tracks: Record<string, MediaTrack>;
+	participants: Record<string, ParticipantCallState>;
+	raisedHands: string[];
 	connectionQuality: Record<string, ConnectionQuality>;
 	talkingUsers: string[];
 	audioPlaybackBlocked: boolean;
@@ -44,6 +54,11 @@ export type MeetingMediaSlice = {
 		muted: boolean
 	) => void;
 	removeMediaTrack: (meetingId: string, userId: string, type: STREAM_TYPE) => void;
+	setMediaParticipantState: (
+		meetingId: string,
+		userId: string,
+		state: Omit<ParticipantCallState, 'screenSince'>
+	) => void;
 	setMediaTrackMuted: (
 		meetingId: string,
 		userId: string,

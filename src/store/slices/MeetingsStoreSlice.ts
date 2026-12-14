@@ -10,22 +10,17 @@ import { forEach, includes, remove } from 'lodash';
 import { StateCreator } from 'zustand';
 
 import { MeetingBe, MeetingParticipantBe } from '../../types/network/models/meetingBeTypes';
-import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import {
 	MeetingParticipant,
 	MeetingParticipantMap,
 	MeetingsSlice
 } from '../../types/store/MeetingTypes';
 import { RootStore } from '../../types/store/StoreTypes';
-import { dateToISODate } from '../../utils/dateUtils';
 
 const mapParticipants = (participants: MeetingParticipantBe[]): MeetingParticipantMap =>
 	participants.reduce((acc: MeetingParticipantMap, participant: MeetingParticipantBe) => {
 		acc[participant.userId] = {
 			userId: participant.userId,
-			audioStreamOn: participant.audioStreamEnabled || false,
-			videoStreamOn: participant.videoStreamEnabled || false,
-			screenStreamOn: participant.screenStreamEnabled || false,
 			joinedAt: participant.joinedAt
 		};
 		return acc;
@@ -36,7 +31,7 @@ export const useMeetingsStoreSlice: StateCreator<
 	[['zustand/devtools', never]],
 	[],
 	MeetingsSlice
-> = (set, get) => ({
+> = (set) => ({
 	meetings: {},
 	addMeetings: (meetings: MeetingBe[]): void => {
 		set(
@@ -108,9 +103,6 @@ export const useMeetingsStoreSlice: StateCreator<
 				if (meeting) {
 					meeting.participants[participant.userId] = {
 						userId: participant.userId,
-						audioStreamOn: participant.audioStreamOn || false,
-						videoStreamOn: participant.videoStreamOn || false,
-						screenStreamOn: participant.screenStreamOn || false,
 						joinedAt: participant.joinedAt
 					};
 				}
@@ -130,42 +122,6 @@ export const useMeetingsStoreSlice: StateCreator<
 			false,
 			'MEETINGS/REMOVE_PARTICIPANT'
 		);
-	},
-	changeStreamStatus: (
-		meetingId: string,
-		userId: string,
-		streamType: STREAM_TYPE,
-		status: boolean
-	): void => {
-		set(
-			produce((draft: RootStore) => {
-				const meeting = draft.meetings[meetingId];
-				if (meeting) {
-					switch (streamType) {
-						case STREAM_TYPE.AUDIO:
-							meeting.participants[userId].audioStreamOn = status;
-							break;
-						case STREAM_TYPE.VIDEO:
-							meeting.participants[userId].videoStreamOn = status;
-							break;
-						case STREAM_TYPE.SCREEN:
-							meeting.participants[userId].screenStreamOn = status;
-							if (status) {
-								meeting.participants[userId].dateScreenOn = dateToISODate(Date.now());
-							}
-							break;
-						default:
-							break;
-					}
-				}
-			}),
-			false,
-			'MEETINGS/CHANGE_STREAM_STATUS'
-		);
-		// Auto pin new screen share
-		if (streamType === STREAM_TYPE.SCREEN && status) {
-			get().setPinnedTile({ userId, type: streamType });
-		}
 	},
 	setWaitingList: (meetingId: string, waitingList: string[]): void => {
 		set(

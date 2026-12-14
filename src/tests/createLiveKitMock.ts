@@ -17,6 +17,8 @@ import {
 } from 'livekit-client';
 
 import MeetingMediaSession from '../network/media/MeetingMediaSession';
+import useStore from '../store/Store';
+import { ParticipantCallState } from '../types/store/MeetingMediaTypes';
 
 export type MockLiveKitRoom = Room & {
 	connect: ReturnType<typeof vi.fn>;
@@ -86,8 +88,39 @@ export const createMockRemoteTrack = (
 	} as unknown as RemoteTrack;
 };
 
-export const createMockParticipant = (identity: string, isLocal = false): RemoteParticipant =>
-	({ identity, isLocal }) as unknown as RemoteParticipant;
+export const createMockParticipant = (
+	identity: string,
+	isLocal = false,
+	fields: { publications?: TrackPublication[]; attributes?: Record<string, string> } = {}
+): RemoteParticipant => {
+	const publications = new Map(
+		(fields.publications ?? []).map((publication) => [publication.source, publication])
+	);
+	return {
+		identity,
+		isLocal,
+		attributes: fields.attributes ?? {},
+		trackPublications: publications,
+		getTrackPublication: (source: Track.Source) => publications.get(source)
+	} as unknown as RemoteParticipant;
+};
+
+export const setMockCallState = (
+	meetingId: string,
+	userId: string,
+	state: Partial<Omit<ParticipantCallState, 'screenSince'>>
+): void => {
+	const store = useStore.getState();
+	if (store.meetingMedia?.meetingId !== meetingId) store.initMeetingMedia(meetingId);
+	const previous = useStore.getState().meetingMedia?.participants[userId];
+	useStore.getState().setMediaParticipantState(meetingId, userId, {
+		audio: previous?.audio ?? false,
+		video: previous?.video ?? false,
+		screen: previous?.screen ?? false,
+		handRaisedAt: previous?.handRaisedAt,
+		...state
+	});
+};
 
 export const createMockLocalParticipant = (identity: string): Participant =>
 	({ identity, isLocal: true }) as unknown as Participant;

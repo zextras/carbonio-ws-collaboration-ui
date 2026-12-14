@@ -6,21 +6,18 @@
 
 import { size } from 'lodash';
 
+import { setMockCallState } from '../../tests/createLiveKitMock';
 import { createMockMeeting, createMockParticipants, createMockRoom } from '../../tests/createMock';
-import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
+import {
+	getParticipantAudioStatus,
+	getParticipantScreenStatus,
+	getParticipantVideoStatus
+} from '../selectors/MeetingMediaSelectors';
 import useStore from '../Store';
 
-const mockParticipant0 = createMockParticipants({
-	userId: 'userId0',
-	audioStreamEnabled: true,
-	videoStreamEnabled: true
-});
+const mockParticipant0 = createMockParticipants({ userId: 'userId0' });
 
-const mockParticipant1 = createMockParticipants({
-	userId: 'userId1',
-	audioStreamEnabled: false,
-	videoStreamEnabled: true
-});
+const mockParticipant1 = createMockParticipants({ userId: 'userId1' });
 
 const room1 = createMockRoom({ id: 'roomId1' });
 const temporaryRoom = createMockRoom({ id: 'temporaryRoomId' });
@@ -144,23 +141,25 @@ describe('MeetingStoreSlice tests', () => {
 			expect(participants[mockParticipant1.userId]).toBeUndefined();
 		});
 
-		test('Update participant stream status', () => {
+		test('Participant stream status is read from the LiveKit state', () => {
 			useStore.getState().addMeetings([mockMeeting0]);
-			useStore
-				.getState()
-				.changeStreamStatus(mockMeeting0.id, mockParticipant1.userId, STREAM_TYPE.AUDIO, true);
-			useStore
-				.getState()
-				.changeStreamStatus(mockMeeting0.id, mockParticipant1.userId, STREAM_TYPE.VIDEO, false);
-			useStore
-				.getState()
-				.changeStreamStatus(mockMeeting0.id, mockParticipant1.userId, STREAM_TYPE.SCREEN, true);
+			setMockCallState(mockMeeting0.id, mockParticipant1.userId, {
+				audio: true,
+				video: false,
+				screen: true
+			});
 
-			// Check store data
-			const { participants } = useStore.getState().meetings[mockMeeting0.id];
-			expect(participants[mockParticipant1.userId].audioStreamOn).toBeTruthy();
-			expect(participants[mockParticipant1.userId].videoStreamOn).toBeFalsy();
-			expect(participants[mockParticipant1.userId].screenStreamOn).toBeTruthy();
+			const store = useStore.getState();
+			expect(getParticipantAudioStatus(store, mockMeeting0.id, mockParticipant1.userId)).toBe(true);
+			expect(getParticipantVideoStatus(store, mockMeeting0.id, mockParticipant1.userId)).toBe(
+				false
+			);
+			expect(getParticipantScreenStatus(store, mockMeeting0.id, mockParticipant1.userId)).toBe(
+				true
+			);
+			expect(store.meetings[mockMeeting0.id].participants[mockParticipant1.userId]).toStrictEqual(
+				mockMeeting0.participants.find((p) => p.userId === mockParticipant1.userId)
+			);
 		});
 	});
 
