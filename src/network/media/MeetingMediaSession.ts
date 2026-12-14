@@ -40,6 +40,8 @@ export type InitialMediaSettings = {
 
 export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
 
+export const STABLE_CONNECTION_MS = 30_000;
+
 export const TURN_ATTEMPTS = 3;
 
 const FINAL_DISCONNECT_REASONS: ReadonlyArray<DisconnectReason> = [
@@ -105,6 +107,8 @@ export default class MeetingMediaSession {
 	private retryAttempt = 0;
 
 	private retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+	private stableTimer: ReturnType<typeof setTimeout> | undefined;
 
 	private connectionEpoch = 0;
 
@@ -216,7 +220,6 @@ export default class MeetingMediaSession {
 			await this.room.connect(`wss://${window.location.host}${connection.path}`, connection.token, {
 				rtcConfig: { iceServers }
 			});
-			this.retryAttempt = 0;
 		} catch {
 			this.scheduleRetry();
 		} finally {
@@ -235,6 +238,16 @@ export default class MeetingMediaSession {
 			console.warn(reason);
 			return [];
 		}
+	}
+
+	private watchStability(connected: boolean): void {
+		clearTimeout(this.stableTimer);
+		this.stableTimer = connected
+			? setTimeout(() => {
+					this.stableTimer = undefined;
+					this.retryAttempt = 0;
+				}, STABLE_CONNECTION_MS)
+			: undefined;
 	}
 
 	private scheduleRetry(): void {
@@ -563,6 +576,7 @@ export default class MeetingMediaSession {
 	private async disconnectRoom(): Promise<void> {
 		clearTimeout(this.retryTimer);
 		this.retryTimer = undefined;
+		this.watchStability(false);
 		this.setAudioUnlock(false);
 		this.room.removeAllListeners();
 		await this.room.disconnect(true).catch(() => undefined);
@@ -588,6 +602,7 @@ export default class MeetingMediaSession {
 
 	private readonly onConnectionStateChanged = (state: ConnectionState): void => {
 		if (state !== ConnectionState.Connected) this.connectionEpoch += 1;
+		this.watchStability(state === ConnectionState.Connected);
 		const store = useStore.getState();
 		switch (state) {
 			case ConnectionState.Connected:
@@ -610,6 +625,7 @@ export default class MeetingMediaSession {
 	};
 
 	private readonly onDisconnected = (reason?: DisconnectReason): void => {
+		this.watchStability(false);
 		this.audioPlayer.detachAll();
 		const store = useStore.getState();
 		store.clearRemoteMedia(this.meetingId, this.myUserId);

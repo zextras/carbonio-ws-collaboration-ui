@@ -17,6 +17,7 @@ import { noop } from 'lodash';
 import MeetingMediaSession, {
 	InitialMediaSettings,
 	RETRY_DELAYS_MS,
+	STABLE_CONNECTION_MS,
 	TURN_ATTEMPTS
 } from './MeetingMediaSession';
 import { REMOTE_AUDIO_CONTAINER_ID } from './RemoteAudioPlayer';
@@ -330,6 +331,33 @@ describe('MeetingMediaSession', () => {
 			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[2]);
 			await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
 			expect(room.connect).toHaveBeenCalledTimes(2);
+		});
+
+		test('keeps the backoff until a new connection has stayed up long enough', async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: false });
+			onTestFinished(() => {
+				vi.useFakeTimers({ shouldAdvanceTime: true });
+			});
+			await connectedSession();
+			const drop = (): void => {
+				room.state = ConnectionState.Disconnected;
+				room.emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+			};
+			drop();
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+			expect(room.connect).toHaveBeenCalledTimes(2);
+			expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED);
+
+			drop();
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1] - 1);
+			expect(room.connect).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(room.connect).toHaveBeenCalledTimes(3);
+
+			await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS);
+			drop();
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+			expect(room.connect).toHaveBeenCalledTimes(4);
 		});
 
 		test.each([
