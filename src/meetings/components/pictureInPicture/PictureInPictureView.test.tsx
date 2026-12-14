@@ -11,6 +11,7 @@ import { UserEvent } from '@testing-library/user-event';
 
 import PictureInPictureView from './PictureInPictureView';
 import useStore from '../../../store/Store';
+import { setMockMediaConnectionState } from '../../../tests/createLiveKitMock';
 import {
 	createMockAttributesList,
 	createMockMeeting,
@@ -23,6 +24,7 @@ import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
 import { MemberBe, RoomBe } from '../../../types/network/models/roomBeTypes';
 import { UserBe } from '../../../types/network/models/userBeTypes';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
+import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { MeetingParticipant } from '../../../types/store/MeetingTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
 import { RootStore } from '../../../types/store/StoreTypes';
@@ -82,5 +84,24 @@ describe('PictureInPictureView', () => {
 		expect(micOff).toBeInTheDocument();
 		const logoutButton = screen.getByTestId('icon: LogOutOutline');
 		expect(logoutButton).toBeInTheDocument();
+	});
+
+	test('camera and microphone follow the LiveKit room, not the events socket', async () => {
+		await act(async () => {
+			storeSetupGroupMeetingPip();
+		});
+		const cameraButton = screen.getByTestId('icon: VideoOff').closest('button');
+		const microphoneButton = screen.getByTestId('icon: MicOff').closest('button');
+		act(() => {
+			setMockMediaConnectionState(meeting.id, MediaConnectionState.CONNECTED);
+			useStore.getState().setWebsocketStatus(false);
+		});
+		expect(cameraButton).toBeEnabled();
+		expect(microphoneButton).toBeEnabled();
+		act(() => {
+			setMockMediaConnectionState(meeting.id, MediaConnectionState.RECONNECTING);
+		});
+		expect(cameraButton).toBeDisabled();
+		expect(microphoneButton).toBeDisabled();
 	});
 });

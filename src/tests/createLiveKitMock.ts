@@ -18,7 +18,7 @@ import {
 
 import MeetingMediaSession from '../network/media/MeetingMediaSession';
 import useStore from '../store/Store';
-import { ParticipantCallState } from '../types/store/MeetingMediaTypes';
+import { MediaConnectionState, ParticipantCallState } from '../types/store/MeetingMediaTypes';
 
 export type MockLiveKitRoom = Room & {
 	connect: ReturnType<typeof vi.fn>;
@@ -130,3 +130,12 @@ export const createMockPublication = (
 	isMuted = false
 ): RemoteTrackPublication & TrackPublication =>
 	({ source, isMuted }) as unknown as RemoteTrackPublication;
+
+export const setMockMediaConnectionState = (
+	meetingId: string,
+	state: MediaConnectionState
+): void => {
+	const store = useStore.getState();
+	if (store.meetingMedia?.meetingId !== meetingId) store.initMeetingMedia(meetingId);
+	useStore.getState().setMediaConnectionState(meetingId, state);
+};

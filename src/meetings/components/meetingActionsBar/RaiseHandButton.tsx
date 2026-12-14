@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { raiseHand } from '../../../network';
 import {
+	getIsMediaConnected,
 	getUserHasHandRaised,
 	getUserIsTalking
 } from '../../../store/selectors/MeetingMediaSelectors';
@@ -32,8 +33,7 @@ const RaiseHandButton = (): ReactElement | null => {
 
 	const iAmTalking = useStore((store) => getUserIsTalking(store, sessionId ?? ''));
 	const iHaveHandRaised = useStore((store) => getUserHasHandRaised(store, sessionId ?? ''));
-	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
-	const messageBrokerStatus = useStore(({ connections }) => connections.status.messageBroker);
+	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
 
@@ -78,7 +78,7 @@ const RaiseHandButton = (): ReactElement | null => {
 				labelColor="gray6"
 				icon={iHaveHandRaised ? 'Hand' : 'HandOutline'}
 				onClick={toggleRaiseHand}
-				disabled={!websocketNetworkStatus || !messageBrokerStatus}
+				disabled={!isMediaConnected}
 			/>
 		</Tooltip>
 	);

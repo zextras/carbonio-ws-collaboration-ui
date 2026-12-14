@@ -42,6 +42,9 @@ export const getMediaTrack = (
 export const getMediaConnectionState = (store: RootStore): MediaConnectionState | undefined =>
 	store.meetingMedia?.connectionState;
 
+export const getIsMediaConnected = (store: RootStore): boolean =>
+	store.meetingMedia?.connectionState === MediaConnectionState.CONNECTED;
+
 export const getConnectionQualityLevel = (
 	store: RootStore,
 	meetingId: string | undefined,

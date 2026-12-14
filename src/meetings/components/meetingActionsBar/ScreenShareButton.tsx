@@ -8,7 +8,10 @@ import React, { ReactElement, useCallback, useContext, useMemo } from 'react';
 import { Button, Tooltip } from '@zextras/carbonio-design-system';
 import { useTranslation } from 'react-i18next';
 
-import { getParticipantScreenStatus } from '../../../store/selectors/MeetingMediaSelectors';
+import {
+	getIsMediaConnected,
+	getParticipantScreenStatus
+} from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';
@@ -28,8 +31,7 @@ const ScreenShareButton = (): ReactElement => {
 	const myUserId = useStore(getUserId);
 	const screenStatus = useStore((store) => getParticipantScreenStatus(store, meetingId, myUserId));
 	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
-	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
-	const messageBrokerStatus = useStore(({ connections }) => connections.status.messageBroker);
+	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const toggleScreenStream = useCallback(() => {
 		const toggle = screenStatus
@@ -39,16 +41,9 @@ const ScreenShareButton = (): ReactElement => {
 	}, [mediaSession, screenStatus]);
 
 	const tooltipLabel = useMemo(() => {
-		if (!websocketNetworkStatus || !messageBrokerStatus) return disableButtonLabel;
+		if (!isMediaConnected) return disableButtonLabel;
 		return screenStatus ? disableScreenLabel : enableScreenLabel;
-	}, [
-		websocketNetworkStatus,
-		messageBrokerStatus,
-		disableButtonLabel,
-		screenStatus,
-		disableScreenLabel,
-		enableScreenLabel
-	]);
+	}, [isMediaConnected, disableButtonLabel, screenStatus, disableScreenLabel, enableScreenLabel]);
 
 	return (
 		<Tooltip placement="top" label={tooltipLabel}>
@@ -58,7 +53,7 @@ const ScreenShareButton = (): ReactElement => {
 				icon={screenStatus ? 'ScreenSharingOn' : 'ScreenSharingOff'}
 				onClick={toggleScreenStream}
 				size="large"
-				disabled={!websocketNetworkStatus || !messageBrokerStatus}
+				disabled={!isMediaConnected}
 			/>
 		</Tooltip>
 	);

@@ -21,7 +21,10 @@ import { useTranslation } from 'react-i18next';
 import { MultiActionButton } from './MultiActionButton';
 import useBrowserPermission from '../../../hooks/useMediaDevices';
 import { getSelectedVideoDeviceId } from '../../../store/selectors/ActiveMeetingSelectors';
-import { getParticipantVideoStatus } from '../../../store/selectors/MeetingMediaSelectors';
+import {
+	getIsMediaConnected,
+	getParticipantVideoStatus
+} from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';
@@ -58,8 +61,7 @@ const CameraButton = ({
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
 	const selectedVideoDeviceId = useStore(getSelectedVideoDeviceId);
 	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
-	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
-	const messageBrokerStatus = useStore(({ connections }) => connections.status.messageBroker);
+	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const { permission, deviceList, noDevices } = useBrowserPermission('video');
 
@@ -112,13 +114,12 @@ const CameraButton = ({
 
 	const tooltipLabel = useMemo(() => {
 		if (permission !== 'granted') return giveMediaPermissionSnackbar;
-		if (!websocketNetworkStatus || !messageBrokerStatus) return disableButtonLabel;
+		if (!isMediaConnected) return disableButtonLabel;
 		return videoStatus ? disableCamLabel : enableCamLabel;
 	}, [
 		permission,
 		giveMediaPermissionSnackbar,
-		websocketNetworkStatus,
-		messageBrokerStatus,
+		isMediaConnected,
 		disableButtonLabel,
 		videoStatus,
 		disableCamLabel,
@@ -126,13 +127,8 @@ const CameraButton = ({
 	]);
 
 	const disabled = useMemo(
-		() =>
-			!buttonStatus ||
-			!websocketNetworkStatus ||
-			!messageBrokerStatus ||
-			permission !== 'granted' ||
-			noDevices,
-		[buttonStatus, messageBrokerStatus, noDevices, permission, websocketNetworkStatus]
+		() => !buttonStatus || !isMediaConnected || permission !== 'granted' || noDevices,
+		[buttonStatus, isMediaConnected, noDevices, permission]
 	);
 
 	return (

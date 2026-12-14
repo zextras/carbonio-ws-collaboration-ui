@@ -12,7 +12,12 @@ import MicrophoneButton from './MicrophoneButton';
 import * as api from '../../../network/apis/MeetingsApi';
 import * as TurnCredentials from '../../../network/media/TurnCredentials';
 import useStore from '../../../store/Store';
-import { getMockRoom, MockLiveKitRoom, setMockCallState } from '../../../tests/createLiveKitMock';
+import {
+	getMockRoom,
+	MockLiveKitRoom,
+	setMockCallState,
+	setMockMediaConnectionState
+} from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup, setup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
@@ -43,6 +48,7 @@ const activeMeetingSetup = (audioStreamOn: boolean): void => {
 	});
 	store.meetingConnection(mockMeeting.id);
 	setMockCallState(mockMeeting.id, 'userId', { audio: audioStreamOn });
+	setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 };
 
 const connectMediaSession = async (): Promise<MockLiveKitRoom> => {
@@ -83,7 +89,7 @@ describe('Microphone button', () => {
 
 	test('Toggle list of audio inputs', async () => {
 		const mockSetIsAudioListOpen = vi.fn();
-		useStore.getState().setWebsocketStatus(true);
+		setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 		const { user } = setup(
 			<MicrophoneButton
 				audioDropdownRef={React.createRef<HTMLDivElement>()}
@@ -96,7 +102,8 @@ describe('Microphone button', () => {
 		expect(mockSetIsAudioListOpen).toHaveBeenCalled();
 	});
 
-	test('Microphone button is disabled when websocket is down', async () => {
+	test('Microphone button stays enabled when the events socket is down', async () => {
+		setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setWebsocketStatus(false);
 		setup(
 			<MicrophoneButton
@@ -105,11 +112,28 @@ describe('Microphone button', () => {
 				setIsAudioListOpen={vi.fn()}
 			/>
 		);
-		expect(await screen.findByTestId(buttonDataTestId)).toBeDisabled();
+		expect(await screen.findByTestId(buttonDataTestId)).toBeEnabled();
 	});
 
-	test('Microphone button is disabled when message broker is down', async () => {
+	test('Microphone button stays enabled when the message broker is down', async () => {
+		setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setMessageBrokerStatus(false);
+		setup(
+			<MicrophoneButton
+				audioDropdownRef={React.createRef<HTMLDivElement>()}
+				isAudioListOpen={false}
+				setIsAudioListOpen={vi.fn()}
+			/>
+		);
+		expect(await screen.findByTestId(buttonDataTestId)).toBeEnabled();
+	});
+
+	test.each([
+		MediaConnectionState.CONNECTING,
+		MediaConnectionState.RECONNECTING,
+		MediaConnectionState.DISCONNECTED
+	])('Microphone button is disabled while the LiveKit room is %s', async (state) => {
+		setMockMediaConnectionState(mockMeeting.id, state);
 		setup(
 			<MicrophoneButton
 				audioDropdownRef={React.createRef<HTMLDivElement>()}

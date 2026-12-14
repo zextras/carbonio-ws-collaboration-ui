@@ -10,6 +10,7 @@ import {
 	getAudioPlaybackBlocked,
 	getConnectionQualityLevel,
 	getHandRaisedList,
+	getIsMediaConnected,
 	getMediaParticipants,
 	getMediaTrack,
 	getNameOfFirstTalkingUser,
@@ -193,5 +194,20 @@ describe('Meeting media selectors', () => {
 			expect(getHandRaisedList(store)).toBeUndefined();
 			expect(getUserHasHandRaised(store, myUserId)).toBe(false);
 		});
+	});
+
+	test.each([
+		[MediaConnectionState.CONNECTED, true],
+		[MediaConnectionState.CONNECTING, false],
+		[MediaConnectionState.RECONNECTING, false],
+		[MediaConnectionState.DISCONNECTED, false]
+	])('getIsMediaConnected is %s → %s', (state, connected) => {
+		useStore.getState().setMediaConnectionState(meetingId, state);
+		expect(getIsMediaConnected(useStore.getState())).toBe(connected);
+	});
+
+	test('getIsMediaConnected is false without meeting media', () => {
+		useStore.getState().clearMeetingMedia(meetingId);
+		expect(getIsMediaConnected(useStore.getState())).toBe(false);
 	});
 });

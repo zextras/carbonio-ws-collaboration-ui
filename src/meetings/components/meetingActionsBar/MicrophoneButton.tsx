@@ -22,7 +22,10 @@ import { useTranslation } from 'react-i18next';
 import { MultiActionButton } from './MultiActionButton';
 import useMediaDevices from '../../../hooks/useMediaDevices';
 import { getSelectedAudioDeviceId } from '../../../store/selectors/ActiveMeetingSelectors';
-import { getParticipantAudioStatus } from '../../../store/selectors/MeetingMediaSelectors';
+import {
+	getIsMediaConnected,
+	getParticipantAudioStatus
+} from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';
@@ -57,8 +60,7 @@ const MicrophoneButton = ({
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
 	const selectedAudioDeviceId = useStore(getSelectedAudioDeviceId);
 	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
-	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
-	const messageBrokerStatus = useStore(({ connections }) => connections.status.messageBroker);
+	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const { permission, deviceList, noDevices } = useMediaDevices('audio');
 
@@ -107,18 +109,13 @@ const MicrophoneButton = ({
 	);
 
 	const tooltipLabel = useMemo(() => {
-		if (!websocketNetworkStatus) return disableButtonLabel;
+		if (!isMediaConnected) return disableButtonLabel;
 		return audioStatus ? disableMicLabel : enableMicLabel;
-	}, [websocketNetworkStatus, disableButtonLabel, audioStatus, disableMicLabel, enableMicLabel]);
+	}, [isMediaConnected, disableButtonLabel, audioStatus, disableMicLabel, enableMicLabel]);
 
 	const disabled = useMemo(
-		() =>
-			!buttonStatus ||
-			!websocketNetworkStatus ||
-			!messageBrokerStatus ||
-			permission !== 'granted' ||
-			noDevices,
-		[buttonStatus, messageBrokerStatus, noDevices, permission, websocketNetworkStatus]
+		() => !buttonStatus || !isMediaConnected || permission !== 'granted' || noDevices,
+		[buttonStatus, isMediaConnected, noDevices, permission]
 	);
 
 	return (

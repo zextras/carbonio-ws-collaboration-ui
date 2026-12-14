@@ -13,7 +13,7 @@ import RaiseHandButton from './RaiseHandButton';
 import * as api from '../../../network/apis/MeetingsApi';
 import { getHandRaisedList } from '../../../store/selectors/MeetingMediaSelectors';
 import useStore from '../../../store/Store';
-import { setMockCallState } from '../../../tests/createLiveKitMock';
+import { setMockCallState, setMockMediaConnectionState } from '../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockParticipants,
@@ -24,6 +24,7 @@ import { routerContextSetup, setup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
 import { MemberBe, RoomBe } from '../../../types/network/models/roomBeTypes';
 import { UserBe } from '../../../types/network/models/userBeTypes';
+import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { MeetingParticipant } from '../../../types/store/MeetingTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
 import { RootStore } from '../../../types/store/StoreTypes';
@@ -65,6 +66,7 @@ const storeSetupGroupMeeting = (): { user: UserEvent; store: RootStore } => {
 	store.addMeetings([meeting]);
 	store.meetingConnection(meeting.id);
 	store.setWebsocketStatus(true);
+	setMockMediaConnectionState(meeting.id, MediaConnectionState.CONNECTED);
 	const spyUseParams = vi.spyOn(ReactRouter, 'useParams');
 	spyUseParams.mockReturnValue({ meetingId: meeting.id });
 	const { user } = routerContextSetup(<RaiseHandButton />, { meetingId: meeting.id });
@@ -114,14 +116,26 @@ describe('Raise hand button', () => {
 		expect(screen.getByTestId('icon: Hand')).toBeInTheDocument();
 	});
 
-	test('RaiseHand button is disabled when websocket is down', async () => {
+	test('RaiseHand button stays enabled when the events socket is down', async () => {
+		setMockMediaConnectionState(meeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setWebsocketStatus(false);
 		setup(<RaiseHandButton />);
-		expect(await screen.findByRole('button')).toBeDisabled();
+		expect(await screen.findByRole('button')).toBeEnabled();
 	});
 
-	test('RaiseHand button is disabled when message broker is down', async () => {
+	test('RaiseHand button stays enabled when the message broker is down', async () => {
+		setMockMediaConnectionState(meeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setMessageBrokerStatus(false);
+		setup(<RaiseHandButton />);
+		expect(await screen.findByRole('button')).toBeEnabled();
+	});
+
+	test.each([
+		MediaConnectionState.CONNECTING,
+		MediaConnectionState.RECONNECTING,
+		MediaConnectionState.DISCONNECTED
+	])('RaiseHand button is disabled while the LiveKit room is %s', async (state) => {
+		setMockMediaConnectionState(meeting.id, state);
 		setup(<RaiseHandButton />);
 		expect(await screen.findByRole('button')).toBeDisabled();
 	});

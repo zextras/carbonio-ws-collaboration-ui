@@ -16,6 +16,7 @@ import {
 	getSelectedVideoDeviceId
 } from '../../../store/selectors/ActiveMeetingSelectors';
 import {
+	getIsMediaConnected,
 	getNameOfFirstTalkingUser,
 	getParticipantAudioStatus,
 	getParticipantVideoStatus
@@ -59,7 +60,7 @@ const PictureInPictureView = (): ReactElement => {
 	const selectedVideoDeviceId = useStore(getSelectedVideoDeviceId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
 	const selectedAudioDeviceId = useStore(getSelectedAudioDeviceId);
-	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
+	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const { permission: audioPermission } = useMediaDevices('audio');
 	const { permission: videoPermission } = useMediaDevices('video');
@@ -154,13 +155,13 @@ const PictureInPictureView = (): ReactElement => {
 					<Button
 						onClick={toggleVideoStream}
 						icon={videoStatus ? 'Video' : 'VideoOff'}
-						disabled={!websocketNetworkStatus || videoPermission !== 'granted'}
+						disabled={!isMediaConnected || videoPermission !== 'granted'}
 						size={'large'}
 					/>
 					<Button
 						onClick={toggleAudioStream}
 						icon={audioStatus ? 'Mic' : 'MicOff'}
-						disabled={!websocketNetworkStatus || audioPermission !== 'granted'}
+						disabled={!isMediaConnected || audioPermission !== 'granted'}
 						size="large"
 					/>
 					<ConnectionQualityIndicator meetingId={meetingId} userId={myUserId} />

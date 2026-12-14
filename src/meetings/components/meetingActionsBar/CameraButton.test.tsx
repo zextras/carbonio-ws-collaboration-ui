@@ -17,7 +17,8 @@ import {
 	createMockMediaStreamTrack,
 	getMockRoom,
 	MockLiveKitRoom,
-	setMockCallState
+	setMockCallState,
+	setMockMediaConnectionState
 } from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup, setup } from '../../../tests/test-utils';
@@ -47,6 +48,7 @@ const activeMeetingSetup = (videoStreamOn: boolean): void => {
 	});
 	store.meetingConnection(mockMeeting.id);
 	setMockCallState(mockMeeting.id, 'userId', { video: videoStreamOn });
+	setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 };
 
 const controlledError = new Error('Controlled error');
@@ -89,7 +91,7 @@ describe('Camera button', () => {
 
 	test('Toggle list of video inputs', async () => {
 		const mockSetIsVideoListOpen = vi.fn();
-		useStore.getState().setWebsocketStatus(true);
+		setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 		const { user } = setup(
 			<CameraButton
 				videoDropdownRef={React.createRef<HTMLDivElement>()}
@@ -102,7 +104,8 @@ describe('Camera button', () => {
 		expect(mockSetIsVideoListOpen).toHaveBeenCalled();
 	});
 
-	test('Camera button is disabled when websocket is down', async () => {
+	test('Camera button stays enabled when the events socket is down', async () => {
+		setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setWebsocketStatus(false);
 		setup(
 			<CameraButton
@@ -112,10 +115,11 @@ describe('Camera button', () => {
 			/>
 		);
 		const cameraButton = await screen.findByTestId('cameraButton');
-		expect(cameraButton).toBeDisabled();
+		expect(cameraButton).toBeEnabled();
 	});
 
-	test('Camera button is disabled when message broker is down', async () => {
+	test('Camera button stays enabled when the message broker is down', async () => {
+		setMockMediaConnectionState(mockMeeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setMessageBrokerStatus(false);
 		setup(
 			<CameraButton
@@ -125,7 +129,23 @@ describe('Camera button', () => {
 			/>
 		);
 		const cameraButton = await screen.findByTestId('cameraButton');
-		expect(cameraButton).toBeDisabled();
+		expect(cameraButton).toBeEnabled();
+	});
+
+	test.each([
+		MediaConnectionState.CONNECTING,
+		MediaConnectionState.RECONNECTING,
+		MediaConnectionState.DISCONNECTED
+	])('Camera button is disabled while the LiveKit room is %s', async (state) => {
+		setMockMediaConnectionState(mockMeeting.id, state);
+		setup(
+			<CameraButton
+				videoDropdownRef={React.createRef<HTMLDivElement>()}
+				isVideoListOpen={false}
+				setIsVideoListOpen={vi.fn()}
+			/>
+		);
+		expect(await screen.findByTestId('cameraButton')).toBeDisabled();
 	});
 
 	test('Camera button is disabled while enabling video and re-enabled when the session call completes', async () => {

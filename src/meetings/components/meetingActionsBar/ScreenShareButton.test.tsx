@@ -10,7 +10,7 @@ import { screen } from '@testing-library/react';
 import ScreenShareButton from './ScreenShareButton';
 import { useParams } from '../../../../__mocks__/react-router-dom';
 import useStore from '../../../store/Store';
-import { setMockCallState } from '../../../tests/createLiveKitMock';
+import { setMockCallState, setMockMediaConnectionState } from '../../../tests/createLiveKitMock';
 import {
 	createMockMeeting,
 	createMockParticipants,
@@ -18,6 +18,7 @@ import {
 } from '../../../tests/createMock';
 import { routerContextSetup, setup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
+import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { MEETINGS_ROUTES } from '../../contexts/routerContext';
 
 const meeting: MeetingBe = createMockMeeting({ roomId: createMockRoom().id });
@@ -29,15 +30,28 @@ describe('ScreenShare button', () => {
 		expect(await screen.findByRole('button')).toBeVisible();
 	});
 
-	test('ScreenShare button is disabled when websocket is down', async () => {
+	test('ScreenShare button stays enabled when the events socket is down', async () => {
+		setMockMediaConnectionState(meeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setWebsocketStatus(false);
 		useParams.mockReturnValue({ meetingId: meeting.id });
 		setup(<ScreenShareButton />);
-		expect(await screen.findByRole('button')).toBeDisabled();
+		expect(await screen.findByRole('button')).toBeEnabled();
 	});
 
-	test('ScreenShare button is disabled when message broker is down', async () => {
+	test('ScreenShare button stays enabled when the message broker is down', async () => {
+		setMockMediaConnectionState(meeting.id, MediaConnectionState.CONNECTED);
 		useStore.getState().setMessageBrokerStatus(false);
+		useParams.mockReturnValue({ meetingId: meeting.id });
+		setup(<ScreenShareButton />);
+		expect(await screen.findByRole('button')).toBeEnabled();
+	});
+
+	test.each([
+		MediaConnectionState.CONNECTING,
+		MediaConnectionState.RECONNECTING,
+		MediaConnectionState.DISCONNECTED
+	])('ScreenShare button is disabled while the LiveKit room is %s', async (state) => {
+		setMockMediaConnectionState(meeting.id, state);
 		useParams.mockReturnValue({ meetingId: meeting.id });
 		setup(<ScreenShareButton />);
 		expect(await screen.findByRole('button')).toBeDisabled();
