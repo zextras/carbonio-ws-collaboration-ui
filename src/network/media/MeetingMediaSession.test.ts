@@ -589,6 +589,20 @@ describe('MeetingMediaSession', () => {
 			expect(localTrack(STREAM_TYPE.AUDIO)?.isMuted).toBe(true);
 		});
 
+		test('a microphone switch that cannot replace the published track stops the new capture', async () => {
+			const created = await connectedSession({ enabled: true });
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Microphone)).toBeDefined());
+			const microphone = localTrack(STREAM_TYPE.AUDIO);
+			const previousMediaStreamTrack = microphone!.mediaStreamTrack;
+			const newCapture = createMockMediaStream([createMockMediaStreamTrack('audio')]);
+			vi.spyOn(UserMediaManager, 'getAudioStream').mockResolvedValueOnce(newCapture);
+			microphone?.replaceTrack.mockRejectedValueOnce(new Error(controlledError));
+			await expect(created.switchMicrophone('mic2')).rejects.toThrow(controlledError);
+			expect(newCapture.getAudioTracks()[0].stop).toHaveBeenCalled();
+			expect(previousMediaStreamTrack.stop).not.toHaveBeenCalled();
+			expect(publishedTrack(Track.Source.Microphone)).toBe(microphone);
+		});
+
 		test('switchMicrophone replaces the published track', async () => {
 			const created = await connectedSession({ enabled: true });
 			await vi.waitFor(() =>
@@ -653,6 +667,58 @@ describe('MeetingMediaSession', () => {
 			const camera = localTrack(STREAM_TYPE.VIDEO);
 			expect(camera?.replaceTrack).toHaveBeenCalledWith(secondCapture.getVideoTracks()[0], true);
 			expect(firstCapture.getVideoTracks()[0].stop).toHaveBeenCalled();
+		});
+
+		test('a camera switch that cannot replace the published track stops the new capture and keeps the previous one', async () => {
+			const created = await connectedSession();
+			const firstCapture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			const secondCapture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			vi.spyOn(UserMediaManager, 'getVideoStream')
+				.mockResolvedValueOnce(firstCapture)
+				.mockResolvedValueOnce(secondCapture);
+			await created.startVideo();
+			localTrack(STREAM_TYPE.VIDEO)?.replaceTrack.mockRejectedValueOnce(new Error(controlledError));
+			await expect(created.switchCamera('cam2')).rejects.toThrow(controlledError);
+			expect(secondCapture.getVideoTracks()[0].stop).toHaveBeenCalled();
+			expect(firstCapture.getVideoTracks()[0].stop).not.toHaveBeenCalled();
+			endTrack(firstCapture.getVideoTracks()[0]);
+			await vi.waitFor(() =>
+				expect(updateMediaOffer).toHaveBeenLastCalledWith(meetingId, STREAM_TYPE.VIDEO, false)
+			);
+		});
+
+		test('a camera switch that completes after dispose stops the new capture', async () => {
+			const created = await connectedSession();
+			const secondCapture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			vi.spyOn(UserMediaManager, 'getVideoStream')
+				.mockResolvedValueOnce(createMockMediaStream([createMockMediaStreamTrack('video')]))
+				.mockResolvedValueOnce(secondCapture);
+			await created.startVideo();
+			let replaced: () => void = noop;
+			localTrack(STREAM_TYPE.VIDEO)?.replaceTrack.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						replaced = (): void => resolve(localTrack(STREAM_TYPE.VIDEO)!);
+					})
+			);
+			const switching = created.switchCamera('cam2');
+			await vi.waitFor(() =>
+				expect(localTrack(STREAM_TYPE.VIDEO)?.replaceTrack).toHaveBeenCalled()
+			);
+			created.dispose();
+			replaced();
+			await switching;
+			expect(secondCapture.getVideoTracks()[0].stop).toHaveBeenCalled();
+		});
+
+		test('stopVideo stops the camera capture behind the virtual background', async () => {
+			const created = await connectedSession();
+			const capture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValueOnce(capture);
+			await created.startVideo();
+			await created.setVideoProcessorOutput(createMockMediaStreamTrack('video', { id: 'canvas' }));
+			await created.stopVideo();
+			expect(capture.getVideoTracks()[0].stop).toHaveBeenCalled();
 		});
 
 		test('switchCamera without an active camera only selects the device', async () => {

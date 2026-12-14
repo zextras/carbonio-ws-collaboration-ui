@@ -326,7 +326,12 @@ export default class MeetingMediaSession {
 		const previous = this.micTrack;
 		if (previous && this.isPublished(previous)) {
 			const previousMediaStreamTrack = previous.mediaStreamTrack;
-			await previous.replaceTrack(mediaStreamTrack, true);
+			try {
+				await previous.replaceTrack(mediaStreamTrack, true);
+			} catch (reason) {
+				mediaStreamTrack.stop();
+				throw reason;
+			}
 			previousMediaStreamTrack.stop();
 			if (previous.isMuted !== this.micMuted) {
 				await (this.micMuted ? previous.mute() : previous.unmute());
@@ -420,11 +425,13 @@ export default class MeetingMediaSession {
 
 	private async releaseCamera(): Promise<void> {
 		const track = this.cameraTrack;
+		const stream = this.cameraStream;
 		this.cameraTrack = undefined;
 		this.cameraStream = undefined;
 		this.processedVideoTrack = undefined;
 		await this.unpublish(track).catch((reason) => console.warn(reason));
 		track?.stop();
+		stopStream(stream);
 		const store = useStore.getState();
 		store.removeLocalStreams(STREAM_TYPE.VIDEO);
 		store.removeBackgroundStream();
@@ -483,10 +490,19 @@ export default class MeetingMediaSession {
 				stopStream(stream);
 				return;
 			}
+			if (!this.processedVideoTrack) {
+				await this.setCameraOutput(firstTrack(stream, 'video')).catch((reason) => {
+					stopStream(stream);
+					throw reason;
+				});
+			}
+			if (this.closed) {
+				stopStream(stream);
+				return;
+			}
 			const previousStream = this.cameraStream;
 			this.cameraStream = stream;
 			this.watchCamera(stream);
-			if (!this.processedVideoTrack) await this.setCameraOutput(firstTrack(stream, 'video'));
 			stopStream(previousStream);
 			const store = useStore.getState();
 			store.setLocalStreams(STREAM_TYPE.VIDEO, stream);
