@@ -1,3 +1,9 @@
+## [0.20.15](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.14...v0.20.15) (2026-12-14)
+
+### Other changes
+
+* **deps:** update devdependencies (weekly) ([#908](https://github.com/zextras/carbonio-ws-collaboration-ui/issues/908)) ([1e83bcd](https://github.com/zextras/carbonio-ws-collaboration-ui/commit/1e83bcdbd10891c2829d30e1b3f0c476dde4bacd))
+
 ## [0.20.14](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.13...v0.20.14) (2026-12-09)
 
 ### Other changes
