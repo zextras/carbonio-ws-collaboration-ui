@@ -13,21 +13,12 @@ interface TurnCredentialsResponse {
 	ttl: number;
 }
 
-/**
- * Fetches ephemeral TURN credentials from the meetings service.
- * Returns an RTCIceServer array for the LiveKit room rtcConfig.
- * Returns empty array if TURN is not configured (204) and rejects if the request fails.
- *
- * @param meetingId - The meeting ID to fetch TURN credentials for.
- */
 export function fetchTurnIceServers(meetingId: string): Promise<RTCIceServer[]> {
 	return fetchAPI<TurnCredentialsResponse>(
 		`meetings/${meetingId}/turnCredentials`,
 		RequestType.GET
 	).then((data) => {
-		// fetchAPI resolves with parsed JSON when Content-Type is application/json.
-		// If TURN is not configured the server returns 204 (no body, no JSON content-type),
-		// in which case handleResponse returns the raw Response object — treat that as no TURN.
+		// a 204 (TURN not configured) resolves with the raw Response instead of parsed JSON
 		if (!data || data instanceof Response) {
 			return [];
 		}
