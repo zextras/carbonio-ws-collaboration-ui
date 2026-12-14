@@ -6,19 +6,24 @@
 import React from 'react';
 
 import { act, screen, waitFor } from '@testing-library/react';
+import { Track } from 'livekit-client';
 
 import CameraButton from './CameraButton';
 import * as api from '../../../network/apis/MeetingsApi';
+import * as TurnCredentials from '../../../network/media/TurnCredentials';
 import useStore from '../../../store/Store';
 import {
 	createMockMediaStream,
-	createMockMediaStreamTrack
+	createMockMediaStreamTrack,
+	getMockRoom,
+	MockLiveKitRoom
 } from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup, setup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
 import { RoomBe } from '../../../types/network/models/roomBeTypes';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
+import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
 import * as UserMediaManager from '../../../utils/UserMediaManager';
 
@@ -44,6 +49,22 @@ const activeMeetingSetup = (videoStreamOn: boolean): void => {
 };
 
 const controlledError = new Error('Controlled error');
+
+const connectMediaSession = async (): Promise<MockLiveKitRoom> => {
+	vi.spyOn(api, 'getMediaConnection').mockResolvedValue({
+		path: '/services/videoserver',
+		token: 'media-token'
+	});
+	vi.spyOn(TurnCredentials, 'fetchTurnIceServers').mockResolvedValue([]);
+	const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+	mediaSession?.connect();
+	const room = getMockRoom(mediaSession);
+	await waitFor(() => expect(room.connect).toHaveBeenCalled());
+	await waitFor(() =>
+		expect(useStore.getState().meetingMedia?.connectionState).toBe(MediaConnectionState.CONNECTED)
+	);
+	return room;
+};
 
 const cameraButtonComponent = (
 	<CameraButton
@@ -171,6 +192,28 @@ describe('Camera button', () => {
 
 		await user.click(cameraButton);
 		await waitFor(() => expect(cameraButton).toBeEnabled());
+		expect(updateMediaOffer).not.toHaveBeenCalled();
+	});
+
+	test('Camera button is re-enabled and the video flag stays off when the camera cannot be published', async () => {
+		activeMeetingSetup(false);
+		const room = await connectMediaSession();
+		await waitFor(() =>
+			expect(room.localParticipant.getTrackPublication(Track.Source.Microphone)).toBeDefined()
+		);
+		vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValue(
+			createMockMediaStream([createMockMediaStreamTrack('video')])
+		);
+		const updateMediaOffer = vi.spyOn(api, 'updateMediaOffer');
+		room.localParticipant.publishTrack.mockRejectedValueOnce(controlledError);
+
+		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
+		const cameraButton = await screen.findByTestId('cameraButton');
+		await waitFor(() => expect(cameraButton).toBeEnabled());
+
+		await user.click(cameraButton);
+		await waitFor(() => expect(cameraButton).toBeEnabled());
+		expect(room.localParticipant.getTrackPublication(Track.Source.Camera)).toBeUndefined();
 		expect(updateMediaOffer).not.toHaveBeenCalled();
 	});
 

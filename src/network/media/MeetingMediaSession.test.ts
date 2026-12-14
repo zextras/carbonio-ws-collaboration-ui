@@ -82,6 +82,13 @@ const endTrack = (mediaStreamTrack: MediaStreamTrack): void => {
 const publishedTrack = (source: Track.Source): MockLocalTrack | undefined =>
 	room.localParticipant.getTrackPublication(source)?.track as MockLocalTrack | undefined;
 
+const loseConnectionAndRetry = async (): Promise<void> => {
+	room.state = ConnectionState.Disconnected;
+	room.emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+	await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+	await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
+};
+
 let getMediaConnection: ReturnType<typeof vi.spyOn>;
 let updateMediaOffer: ReturnType<typeof vi.spyOn>;
 let updateAudioStreamStatus: ReturnType<typeof vi.spyOn>;
@@ -735,6 +742,149 @@ describe('MeetingMediaSession', () => {
 			endTrack(capture.getVideoTracks()[0]);
 			await vi.advanceTimersByTimeAsync(0);
 			expect(updateMediaOffer).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('Failed publish', () => {
+		const publishRejected = 'Controlled error: publish rejected';
+		const publishError = (): Error => new Error(publishRejected);
+
+		const connectedWithMicrophone = async (
+			audio: InitialMediaSettings = { enabled: false }
+		): Promise<MeetingMediaSession> => {
+			const created = await connectedSession(audio);
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Microphone)).toBeDefined());
+			return created;
+		};
+
+		test('startVideo fails and releases the camera when the camera cannot be published while connected', async () => {
+			const created = await connectedWithMicrophone();
+			room.localParticipant.publishTrack.mockRejectedValueOnce(publishError());
+			await expect(created.startVideo('cam1')).rejects.toThrow(publishRejected);
+			const attempted = room.localParticipant.publishTrack.mock.lastCall?.[0] as MockLocalTrack;
+			expect(attempted.stop).toHaveBeenCalled();
+			expect(localTrack(STREAM_TYPE.VIDEO)).toBeUndefined();
+			expect(updateMediaOffer).not.toHaveBeenCalled();
+			expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED);
+		});
+
+		test('startScreenShare fails and releases the screen when it cannot be published while connected', async () => {
+			const screenCapture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			vi.spyOn(UserMediaManager, 'getScreenStream').mockResolvedValueOnce(screenCapture);
+			const created = await connectedWithMicrophone();
+			room.localParticipant.publishTrack.mockRejectedValueOnce(publishError());
+			await expect(created.startScreenShare()).rejects.toThrow(publishRejected);
+			const attempted = room.localParticipant.publishTrack.mock.lastCall?.[0] as MockLocalTrack;
+			expect(attempted.stop).toHaveBeenCalled();
+			expect(localTrack(STREAM_TYPE.SCREEN)).toBeUndefined();
+			expect(updateMediaOffer).not.toHaveBeenCalled();
+		});
+
+		test('a microphone that cannot be published while connected is released and unmute fails until it can', async () => {
+			createSession();
+			room.localParticipant.publishTrack.mockRejectedValueOnce(publishError());
+			session?.connect();
+			await vi.waitFor(() => expect(room.localParticipant.publishTrack).toHaveBeenCalled());
+			await vi.waitFor(() => expect(localTrack(STREAM_TYPE.AUDIO)).toBeUndefined());
+			const firstAttempt = room.localParticipant.publishTrack.mock.lastCall?.[0] as MockLocalTrack;
+			expect(firstAttempt.stop).toHaveBeenCalled();
+
+			room.localParticipant.publishTrack.mockRejectedValueOnce(publishError());
+			await expect(session!.unmuteMicrophone()).rejects.toThrow(publishRejected);
+			expect(localTrack(STREAM_TYPE.AUDIO)).toBeUndefined();
+
+			await session!.unmuteMicrophone();
+			expect(publishedTrack(Track.Source.Microphone)).toBe(localTrack(STREAM_TYPE.AUDIO));
+			expect(localTrack(STREAM_TYPE.AUDIO)?.isMuted).toBe(false);
+			expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+		});
+
+		test('tracks that cannot be republished while connected are released and their flags turned off', async () => {
+			vi.spyOn(UserMediaManager, 'getScreenStream').mockResolvedValueOnce(
+				createMockMediaStream([createMockMediaStreamTrack('video')])
+			);
+			const created = await connectedSession({ enabled: true }, { enabled: true });
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Camera)).toBeDefined());
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Microphone)).toBeDefined());
+			await created.startScreenShare();
+			const microphone = localTrack(STREAM_TYPE.AUDIO);
+			const camera = localTrack(STREAM_TYPE.VIDEO);
+			const screen = localTrack(STREAM_TYPE.SCREEN);
+			await room.localParticipant.unpublishTrack(microphone!, false);
+			await room.localParticipant.unpublishTrack(camera!, false);
+			await room.localParticipant.unpublishTrack(screen!, false);
+			room.localParticipant.publishTrack.mockRejectedValue(publishError());
+			await loseConnectionAndRetry();
+			await vi.waitFor(() =>
+				expect(updateAudioStreamStatus).toHaveBeenLastCalledWith(meetingId, false)
+			);
+			await vi.waitFor(() =>
+				expect(updateMediaOffer).toHaveBeenCalledWith(meetingId, STREAM_TYPE.VIDEO, false)
+			);
+			await vi.waitFor(() =>
+				expect(updateMediaOffer).toHaveBeenCalledWith(meetingId, STREAM_TYPE.SCREEN, false)
+			);
+			expect(localTrack(STREAM_TYPE.AUDIO)).toBeUndefined();
+			expect(localTrack(STREAM_TYPE.VIDEO)).toBeUndefined();
+			expect(localTrack(STREAM_TYPE.SCREEN)).toBeUndefined();
+			expect(microphone?.stop).toHaveBeenCalled();
+			expect(camera?.stop).toHaveBeenCalled();
+			expect(screen?.stop).toHaveBeenCalled();
+			expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED);
+		});
+
+		test('a muted microphone that cannot be republished is released without calling the audio API', async () => {
+			await connectedWithMicrophone();
+			const microphone = localTrack(STREAM_TYPE.AUDIO);
+			await room.localParticipant.unpublishTrack(microphone!, false);
+			room.localParticipant.publishTrack.mockRejectedValueOnce(publishError());
+			await loseConnectionAndRetry();
+			await vi.waitFor(() => expect(localTrack(STREAM_TYPE.AUDIO)).toBeUndefined());
+			expect(microphone?.stop).toHaveBeenCalled();
+			expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+		});
+
+		test('a camera switch whose publish fails while connected turns the video off', async () => {
+			const created = await connectedWithMicrophone();
+			await created.startVideo();
+			const camera = localTrack(STREAM_TYPE.VIDEO);
+			await room.localParticipant.unpublishTrack(camera!, false);
+			room.localParticipant.publishTrack.mockRejectedValueOnce(publishError());
+			await expect(created.switchCamera('cam2')).rejects.toThrow(publishRejected);
+			await vi.waitFor(() =>
+				expect(updateMediaOffer).toHaveBeenLastCalledWith(meetingId, STREAM_TYPE.VIDEO, false)
+			);
+			expect(localTrack(STREAM_TYPE.VIDEO)).toBeUndefined();
+		});
+
+		test('a publish that fails because the connection dropped keeps the camera for the next connection', async () => {
+			const created = await connectedWithMicrophone();
+			room.localParticipant.publishTrack.mockImplementationOnce(async () => {
+				room.setConnectionState(ConnectionState.Reconnecting);
+				throw publishError();
+			});
+			await created.startVideo('cam1');
+			const camera = localTrack(STREAM_TYPE.VIDEO);
+			expect(camera).toBeDefined();
+			expect(camera?.stop).not.toHaveBeenCalled();
+			expect(publishedTrack(Track.Source.Camera)).toBeUndefined();
+			expect(updateMediaOffer).toHaveBeenCalledWith(meetingId, STREAM_TYPE.VIDEO, true);
+			room.setConnectionState(ConnectionState.Connected);
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Camera)).toBe(camera));
+		});
+
+		test('a publish that fails across a resumed connection keeps the camera and publishes it again', async () => {
+			const created = await connectedWithMicrophone();
+			room.localParticipant.publishTrack.mockImplementationOnce(async () => {
+				room.setConnectionState(ConnectionState.Reconnecting);
+				room.setConnectionState(ConnectionState.Connected);
+				throw publishError();
+			});
+			await created.startVideo('cam1');
+			const camera = localTrack(STREAM_TYPE.VIDEO);
+			expect(updateMediaOffer).toHaveBeenCalledWith(meetingId, STREAM_TYPE.VIDEO, true);
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Camera)).toBe(camera));
+			expect(camera?.stop).not.toHaveBeenCalled();
 		});
 	});
 });

@@ -104,6 +104,8 @@ export default class MeetingMediaSession {
 
 	private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
+	private connectionEpoch = 0;
+
 	private audioUnlockArmed = false;
 
 	private micTrack: LocalAudioTrack | undefined;
@@ -231,16 +233,26 @@ export default class MeetingMediaSession {
 	}
 
 	private async publishLocalTracks(): Promise<void> {
-		const pending: Array<[LocalTrack | undefined, TrackPublishOptions]> = [
-			[this.micTrack, MICROPHONE_OPTIONS],
-			[this.cameraTrack, CAMERA_OPTIONS],
-			[this.screenTrack, SCREEN_SHARE_OPTIONS]
-		];
-		await Promise.all(
-			pending.map(([track, options]) =>
-				track && !this.isPublished(track) ? this.publishWhenConnected(track, options) : undefined
-			)
-		);
+		await Promise.all([
+			this.republish(this.micTrack, MICROPHONE_OPTIONS, () => {
+				this.releaseMicrophone();
+				return this.turnMicrophoneOff();
+			}),
+			this.republish(this.cameraTrack, CAMERA_OPTIONS, () => this.stopVideo()),
+			this.republish(this.screenTrack, SCREEN_SHARE_OPTIONS, () => this.stopScreenShare())
+		]);
+	}
+
+	private async republish(
+		track: LocalTrack | undefined,
+		options: TrackPublishOptions,
+		giveUp: () => Promise<unknown>
+	): Promise<void> {
+		if (!track || this.isPublished(track)) return;
+		await this.publishWhenConnected(track, options).catch((reason) => {
+			console.warn(reason);
+			giveUp().catch((error) => console.warn(error));
+		});
 	}
 
 	private async publishWhenConnected(
@@ -248,9 +260,19 @@ export default class MeetingMediaSession {
 		options: TrackPublishOptions
 	): Promise<void> {
 		if (this.closed || this.room.state !== ConnectionState.Connected) return;
-		await this.room.localParticipant
-			.publishTrack(track, options)
-			.catch((reason) => console.warn(reason));
+		const epoch = this.connectionEpoch;
+		try {
+			await this.room.localParticipant.publishTrack(track, options);
+		} catch (reason) {
+			if (
+				!this.closed &&
+				this.room.state === ConnectionState.Connected &&
+				epoch === this.connectionEpoch
+			) {
+				throw reason;
+			}
+			console.warn(reason);
+		}
 	}
 
 	private async unpublish(track: LocalTrack | undefined): Promise<void> {
@@ -286,7 +308,18 @@ export default class MeetingMediaSession {
 		if (this.micMuted) await track.mute();
 		this.micTrack = track;
 		this.storeLocalTrack(STREAM_TYPE.AUDIO, track);
-		await this.publishWhenConnected(track, MICROPHONE_OPTIONS);
+		await this.publishWhenConnected(track, MICROPHONE_OPTIONS).catch((reason) => {
+			this.releaseMicrophone();
+			throw reason;
+		});
+	}
+
+	private releaseMicrophone(): void {
+		const track = this.micTrack;
+		this.micTrack = undefined;
+		track?.stop();
+		useStore.getState().removeLocalStreams(STREAM_TYPE.AUDIO);
+		this.storeLocalTrack(STREAM_TYPE.AUDIO, undefined);
 	}
 
 	private turnMicrophoneOff(): Promise<unknown> {
@@ -341,7 +374,10 @@ export default class MeetingMediaSession {
 		this.watchCamera(stream);
 		useStore.getState().setLocalStreams(STREAM_TYPE.VIDEO, stream);
 		this.storeLocalTrack(STREAM_TYPE.VIDEO, track);
-		await this.publishWhenConnected(track, CAMERA_OPTIONS);
+		await this.publishWhenConnected(track, CAMERA_OPTIONS).catch(async (reason) => {
+			await this.releaseCamera();
+			throw reason;
+		});
 	}
 
 	private watchCamera(stream: MediaStream): void {
@@ -400,7 +436,10 @@ export default class MeetingMediaSession {
 		const replacement = new LocalVideoTrack(mediaStreamTrack, undefined, true);
 		this.cameraTrack = replacement;
 		this.storeLocalTrack(STREAM_TYPE.VIDEO, replacement);
-		await this.publishWhenConnected(replacement, CAMERA_OPTIONS);
+		await this.publishWhenConnected(replacement, CAMERA_OPTIONS).catch((reason) => {
+			this.stopVideo().catch((error) => console.warn(error));
+			throw reason;
+		});
 	}
 
 	switchCamera(deviceId: string): Promise<void> {
@@ -453,21 +492,28 @@ export default class MeetingMediaSession {
 			this.screenStream = stream;
 			useStore.getState().setLocalStreams(STREAM_TYPE.SCREEN, stream);
 			this.storeLocalTrack(STREAM_TYPE.SCREEN, track);
-			await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS);
+			await this.publishWhenConnected(track, SCREEN_SHARE_OPTIONS).catch(async (reason) => {
+				await this.releaseScreenShare();
+				throw reason;
+			});
 			await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, true);
 		});
 	}
 
+	private async releaseScreenShare(): Promise<void> {
+		const track = this.screenTrack;
+		this.screenTrack = undefined;
+		this.screenStream = undefined;
+		await this.unpublish(track).catch((reason) => console.warn(reason));
+		track?.stop();
+		useStore.getState().removeLocalStreams(STREAM_TYPE.SCREEN);
+		this.storeLocalTrack(STREAM_TYPE.SCREEN, undefined);
+	}
+
 	stopScreenShare(): Promise<void> {
 		return this.enqueue(async () => {
-			const track = this.screenTrack;
-			if (!track) return;
-			this.screenTrack = undefined;
-			this.screenStream = undefined;
-			await this.unpublish(track).catch((reason) => console.warn(reason));
-			track.stop();
-			useStore.getState().removeLocalStreams(STREAM_TYPE.SCREEN);
-			this.storeLocalTrack(STREAM_TYPE.SCREEN, undefined);
+			if (!this.screenTrack) return;
+			await this.releaseScreenShare();
 			await updateMediaOffer(this.meetingId, STREAM_TYPE.SCREEN, false);
 		});
 	}
@@ -524,6 +570,7 @@ export default class MeetingMediaSession {
 	}
 
 	private readonly onConnectionStateChanged = (state: ConnectionState): void => {
+		if (state !== ConnectionState.Connected) this.connectionEpoch += 1;
 		const store = useStore.getState();
 		switch (state) {
 			case ConnectionState.Connected:
