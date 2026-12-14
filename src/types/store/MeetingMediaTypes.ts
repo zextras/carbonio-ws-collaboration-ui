@@ -15,6 +15,12 @@ export enum MediaConnectionState {
 	DISCONNECTED = 'disconnected'
 }
 
+export enum MediaEndReason {
+	KICKED = 'kicked',
+	STOPPED = 'stopped',
+	CLASHED = 'clashed'
+}
+
 export type ConnectionQualityLevel = 'good' | 'fair' | 'poor' | 'lost';
 
 export type MediaTrack = {

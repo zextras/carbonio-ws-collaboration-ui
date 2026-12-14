@@ -39,7 +39,11 @@ import {
 } from '../../tests/createLiveKitMock';
 import { mockPlayAudio } from '../../tests/setupTests';
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
-import { MediaConnectionState, ParticipantCallState } from '../../types/store/MeetingMediaTypes';
+import {
+	MediaConnectionState,
+	MediaEndReason,
+	ParticipantCallState
+} from '../../types/store/MeetingMediaTypes';
 import { AttributesList } from '../../types/store/SessionTypes';
 import * as UserMediaManager from '../../utils/UserMediaManager';
 import * as MeetingsApi from '../apis/MeetingsApi';
@@ -420,8 +424,12 @@ describe('MeetingMediaSession', () => {
 			'retries with a fresh token after a disconnect with reason %s that the session did not request',
 			async (reason) => {
 				await connectedSession();
+				const ended = vi.fn();
+				window.addEventListener(EventName.MEETING_MEDIA_ENDED, ended);
+				onTestFinished(() => window.removeEventListener(EventName.MEETING_MEDIA_ENDED, ended));
 				room.state = ConnectionState.Disconnected;
 				room.emit(RoomEvent.Disconnected, reason);
+				expect(ended).not.toHaveBeenCalled();
 				expect(media()?.connectionState).toBe(MediaConnectionState.RECONNECTING);
 				await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
 				await vi.waitFor(() => expect(room.connect).toHaveBeenCalledTimes(2));
@@ -483,17 +491,27 @@ describe('MeetingMediaSession', () => {
 		});
 
 		test.each([
-			DisconnectReason.PARTICIPANT_REMOVED,
-			DisconnectReason.ROOM_DELETED,
-			DisconnectReason.DUPLICATE_IDENTITY
-		])('does not retry after the final disconnect reason %s', async (reason) => {
-			await connectedSession();
-			room.state = ConnectionState.Disconnected;
-			room.emit(RoomEvent.Disconnected, reason);
-			expect(media()?.connectionState).toBe(MediaConnectionState.DISCONNECTED);
-			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
-			expect(room.connect).toHaveBeenCalledTimes(1);
-		});
+			[DisconnectReason.PARTICIPANT_REMOVED, MediaEndReason.KICKED],
+			[DisconnectReason.ROOM_DELETED, MediaEndReason.STOPPED],
+			[DisconnectReason.DUPLICATE_IDENTITY, MediaEndReason.CLASHED]
+		])(
+			'does not retry after the final disconnect reason %s and reports the end as %s',
+			async (reason, endReason) => {
+				await connectedSession();
+				const ended: unknown[] = [];
+				const listener = (event: Event): void => {
+					ended.push((event as CustomEvent).detail);
+				};
+				window.addEventListener(EventName.MEETING_MEDIA_ENDED, listener);
+				onTestFinished(() => window.removeEventListener(EventName.MEETING_MEDIA_ENDED, listener));
+				room.state = ConnectionState.Disconnected;
+				room.emit(RoomEvent.Disconnected, reason);
+				expect(media()?.connectionState).toBe(MediaConnectionState.DISCONNECTED);
+				expect(ended).toEqual([{ meetingId, reason: endReason }]);
+				await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
+				expect(room.connect).toHaveBeenCalledTimes(1);
+			}
+		);
 
 		test('republishes the local tracks after a new connection', async () => {
 			await connectedSession();

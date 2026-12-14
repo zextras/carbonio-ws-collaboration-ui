@@ -7,13 +7,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { CreateSnackbarFn, useSnackbar } from '@zextras/carbonio-design-system';
-import { filter, find, findKey, maxBy, size } from 'lodash';
+import { filter, find, findKey, maxBy, noop, size } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
-import useEventListener, {
-	EventName,
-	MeetingWaitingParticipantClashedEvent
-} from './useEventListener';
+import useEventListener, { EventName, MeetingMediaEndedEvent } from './useEventListener';
 import usePiPWindow from './usePipWindow';
 import useRouting from './useRouting';
 import { PAGE_INFO_TYPE } from '../meetings/contexts/routerContext';
@@ -30,7 +27,7 @@ import {
 import { getRoomTypeSelector } from '../store/selectors/RoomsSelectors';
 import useStore from '../store/Store';
 import { STREAM_TYPE } from '../types/store/ActiveMeetingTypes';
-import { MediaConnectionState } from '../types/store/MeetingMediaTypes';
+import { MediaConnectionState, MediaEndReason } from '../types/store/MeetingMediaTypes';
 import { RoomType } from '../types/store/RoomTypes';
 
 const useGeneralMeetingControls = (meetingId: string): void => {
@@ -56,24 +53,42 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 	const { closePipWindow } = usePiPWindow();
 	const tiles = useTiles(meetingId);
 
-	const { goToInfoPage, goToMeetingPage } = useRouting();
+	const { goToInfoPage } = useRouting();
 
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
 
-	const isDeclined = useRef(false);
+	const infoPageShown = useRef(false);
+
+	const showInfoPage = useCallback(
+		(infoType: PAGE_INFO_TYPE) => {
+			if (infoPageShown.current) return;
+			infoPageShown.current = true;
+			meetingDisconnection(meetingId);
+			closePipWindow();
+			goToInfoPage(infoType);
+		},
+		[closePipWindow, goToInfoPage, meetingDisconnection, meetingId]
+	);
+
+	const kickedInfoPage = useCallback((): PAGE_INFO_TYPE => {
+		const state = useStore.getState();
+		const roomId = getRoomIdByMeetingId(state, meetingId);
+		const roomType = getRoomTypeSelector(state, roomId ?? '');
+		const isChatRoom = !!roomType && roomType !== RoomType.TEMPORARY;
+		return isChatRoom ? PAGE_INFO_TYPE.KICKED : PAGE_INFO_TYPE.KICKED_FROM_VIRTUAL_ROOM;
+	}, [meetingId]);
 
 	// Redirect to info page if meeting ended or some error occurred
 	useEffect(() => {
-		if (!isMeetingActive && !isDeclined.current) {
-			meetingDisconnection(meetingId);
-			goToInfoPage(PAGE_INFO_TYPE.MEETING_ENDED);
+		if (!isMeetingActive) {
+			showInfoPage(PAGE_INFO_TYPE.MEETING_ENDED);
 		}
 		return (): void => {
 			if (window.parent.document.fullscreenElement) {
 				window.parent.document.exitFullscreen();
 			}
 		};
-	}, [goToInfoPage, isMeetingActive, meetingDisconnection, meetingId]);
+	}, [isMeetingActive, showInfoPage]);
 
 	// Leave meeting on window close
 	const leaveMeetingAction = useCallback(() => leaveMeetingOnPageLeave(meetingId), [meetingId]);
@@ -122,30 +137,42 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 
 	// Disconnect user if he joins the meeting with other session
 	const meetingParticipantClashedHandler = useCallback(
-		(event: CustomEvent<MeetingWaitingParticipantClashedEvent['data']> | undefined) => {
-			meetingDisconnection(event?.detail.meetingId ?? '');
-			closePipWindow();
-			goToInfoPage(PAGE_INFO_TYPE.ALREADY_ACTIVE_MEETING_SESSION);
-		},
-		[closePipWindow, goToInfoPage, meetingDisconnection]
+		() => showInfoPage(PAGE_INFO_TYPE.ALREADY_ACTIVE_MEETING_SESSION),
+		[showInfoPage]
 	);
 	useEventListener(EventName.MEETING_PARTICIPANT_CLASHED, meetingParticipantClashedHandler);
 
 	// Redirect to info page when a moderator removes the user from the meeting
-	const meetingParticipantKickedHandler = useCallback(() => {
-		const state = useStore.getState();
-		const roomId = getRoomIdByMeetingId(state, meetingId);
-		const roomType = getRoomTypeSelector(state, roomId ?? '');
-		const isChatRoom = !!roomType && roomType !== RoomType.TEMPORARY;
-		meetingDisconnection(meetingId);
-		closePipWindow();
-		goToInfoPage(isChatRoom ? PAGE_INFO_TYPE.KICKED : PAGE_INFO_TYPE.KICKED_FROM_VIRTUAL_ROOM);
-	}, [closePipWindow, goToInfoPage, meetingDisconnection, meetingId]);
+	const meetingParticipantKickedHandler = useCallback(
+		() => showInfoPage(kickedInfoPage()),
+		[kickedInfoPage, showInfoPage]
+	);
 	useEventListener(EventName.MEETING_PARTICIPANT_KICKED, meetingParticipantKickedHandler);
+
+	const meetingMediaEndedHandler = useCallback(
+		(event: CustomEvent<MeetingMediaEndedEvent['data']> | undefined) => {
+			if (event?.detail.meetingId !== meetingId) return;
+			switch (event.detail.reason) {
+				case MediaEndReason.KICKED:
+					showInfoPage(kickedInfoPage());
+					break;
+				case MediaEndReason.STOPPED:
+					showInfoPage(PAGE_INFO_TYPE.MEETING_ENDED);
+					break;
+				case MediaEndReason.CLASHED:
+					showInfoPage(PAGE_INFO_TYPE.ALREADY_ACTIVE_MEETING_SESSION);
+					break;
+				default:
+					break;
+			}
+		},
+		[kickedInfoPage, meetingId, showInfoPage]
+	);
+	useEventListener(EventName.MEETING_MEDIA_ENDED, meetingMediaEndedHandler);
 
 	// Redirect to info page when callee declines the call
 	const meetingDeclinedHandler = useCallback(() => {
-		isDeclined.current = true;
+		infoPageShown.current = true;
 		closePipWindow();
 		goToInfoPage(PAGE_INFO_TYPE.MEETING_DECLINED, meetingId);
 	}, [closePipWindow, goToInfoPage, meetingId]);
@@ -163,38 +190,20 @@ const useGeneralMeetingControls = (meetingId: string): void => {
 	}, [createSnackbar, mutedByModerator, okLabel]);
 	useEventListener(EventName.MEMBER_MUTED, handleMutedEvent);
 
-	// Show a snackbar when WebSocket reconnects and automatically leave the meeting if the user is no longer present
+	// Show a snackbar when WebSocket reconnects
 	const websocketNetworkStatusPrev = useRef(websocketNetworkStatus);
 	useEffect(() => {
 		if (websocketNetworkStatusPrev.current === false && websocketNetworkStatus === true) {
-			getMeetingByMeetingId(meetingId).then((meeting) => {
-				const userInMeeting = find(
-					meeting?.participants,
-					(member) => member.userId === useStore.getState().session.id
-				);
-				if (userInMeeting) {
-					createSnackbar({
-						key: new Date().toLocaleString(),
-						severity: 'info',
-						label: connectionReestablishedLabel,
-						hideButton: true
-					});
-				} else {
-					meetingDisconnection(meetingId);
-					goToInfoPage(PAGE_INFO_TYPE.GENERAL_ERROR);
-				}
+			getMeetingByMeetingId(meetingId).catch(noop);
+			createSnackbar({
+				key: new Date().toLocaleString(),
+				severity: 'info',
+				label: connectionReestablishedLabel,
+				hideButton: true
 			});
 		}
 		websocketNetworkStatusPrev.current = websocketNetworkStatus;
-	}, [
-		connectionReestablishedLabel,
-		createSnackbar,
-		goToInfoPage,
-		goToMeetingPage,
-		meetingDisconnection,
-		meetingId,
-		websocketNetworkStatus
-	]);
+	}, [connectionReestablishedLabel, createSnackbar, meetingId, websocketNetworkStatus]);
 };
 
 export default useGeneralMeetingControls;

@@ -25,6 +25,7 @@ import {
 	MeetingWaitingParticipantJoinedEvent
 } from '../types/network/websocket/wsMeetingEvents';
 import { Message } from '../types/store/ChatsRegistryTypes';
+import { MediaEndReason } from '../types/store/MeetingMediaTypes';
 
 export enum EventName {
 	NEW_MESSAGE = 'newMessage',
@@ -45,7 +46,8 @@ export enum EventName {
 	ROUTE_REDIRECT = 'routeRedirect',
 	MEETING_PARTICIPANT_RAISE_HAND = 'meetingParticipantRaiseHand',
 	MEETING_DECLINED = 'meetingDeclined',
-	MEETING_PARTICIPANT_KICKED = 'meetingParticipantKicked'
+	MEETING_PARTICIPANT_KICKED = 'meetingParticipantKicked',
+	MEETING_MEDIA_ENDED = 'meetingMediaEnded'
 }
 
 export type NewMessageEvent = {
@@ -143,6 +145,11 @@ export type ParticipantKickedEvent = {
 	data: MeetingLeftEvent;
 };
 
+export type MeetingMediaEndedEvent = {
+	name: EventName.MEETING_MEDIA_ENDED;
+	data: { meetingId: string; reason: MediaEndReason };
+};
+
 type AppCustomEvent =
 	| NewMessageEvent
 	| IncomingMeetingEvent
@@ -162,7 +169,8 @@ type AppCustomEvent =
 	| RouteRedirectEvent
 	| MeetingParticipantRaiseHandEvent
 	| MeetingDeclinedUseEvent
-	| ParticipantKickedEvent;
+	| ParticipantKickedEvent
+	| MeetingMediaEndedEvent;
 
 export const sendCustomEvent = (event: AppCustomEvent): void => {
 	window.dispatchEvent(new CustomEvent(event.name, { detail: event.data }));

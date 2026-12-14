@@ -11,6 +11,8 @@ This document tracks internal changes related to API versioning, renamed events,
 - **API**: Removed `PUT /meetings/${meetingId}/media/answer`, `/media/subscribe`, `/media/quality`, `/audio/offer` and the `iceRestart` endpoints; `PUT /meetings/${meetingId}/media` no longer carries an `sdp`
 - **API**: Call state comes from LiveKit. Removed `PUT /meetings/${meetingId}/media`; `POST /meetings/${meetingId}/join` has no body (the pre-join camera and microphone choices stay local and are applied when publishing); `PUT /meetings/${meetingId}/audio` is moderator-only (`{ enabled: false, userToModerate }`); participants no longer carry `audioStreamEnabled`, `videoStreamEnabled`, `screenStreamEnabled` and `handRaisedAt`
 - **LiveKit**: camera, microphone and screen icons follow the published and unmuted tracks; raised hands follow the `hand_raised_at` participant attribute (`PUT /meetings/${meetingId}/hand` is unchanged); a moderator mute (`microphoneMuted`) and a moderator lowering the user's hand (`handLowered`) arrive as server data packets on topic `carbonio.moderation`
+- **LiveKit**: a final LiveKit disconnection (`PARTICIPANT_REMOVED`, `ROOM_DELETED`, `DUPLICATE_IDENTITY`) shows the kicked, meeting ended or already-active-session page, whichever of it and the WSC event arrives first; the room name comes inside the `media/connection` token
+- **WebSocket**: an events-socket reconnection no longer closes the meeting (WSC no longer removes a participant 30 s after its events socket drops; presence comes from LiveKit)
 - **WebSocket**: Removed `MeetingMediaStreamChanged`, `MeetingAudioStreamChanged`, `MeetingParticipantHandRaised` and `MeetingParticipantHandRaisedList`
 - **WebSocket**: Removed `MeetingAudioAnswered`, `MeetingSdpOffered`, `MeetingSdpAnswered`, `MeetingParticipantTalking`, `MeetingParticipantSubscribed`, `MeetingParticipantUplinkStatusChanged` and the `UplinkStatusUpdate` client message: tracks, talking state and connection quality come from LiveKit
 - **Attributes**: `videoSimulcastTiers` heights become the three VP8 simulcast layers published to LiveKit
@@ -20,6 +22,7 @@ This document tracks internal changes related to API versioning, renamed events,
 
 - 'src/network/apis/MeetingsApi.ts' on functions `joinMeeting`, `enterMeeting`, `getMediaConnection`, and `muteParticipant`; `updateMediaOffer` and `updateAudioStreamStatus` removed
 - 'src/network/media/MeetingMediaSession.ts'
+- 'src/hooks/useGeneralMeetingControls.tsx'
 - 'src/network/media/roomOptions.ts'
 - 'src/network/media/RemoteAudioPlayer.ts'
 - 'src/store/slices/MeetingMediaSlice.ts'

@@ -24,7 +24,7 @@ import { meetingStoppedEventHandler } from '../network/websocket/wsMeetingEventH
 import { getMockRoom, MockLiveKitRoom } from '../tests/createLiveKitMock';
 import { WsEventType } from '../types/network/websocket/wsEvents';
 import { MeetingLeftReason } from '../types/network/websocket/wsMeetingEvents';
-import { MediaConnectionState } from '../types/store/MeetingMediaTypes';
+import { MediaConnectionState, MediaEndReason } from '../types/store/MeetingMediaTypes';
 import { RoomType } from '../types/store/RoomTypes';
 
 const meeting = createMockMeeting({ participants: [createMockParticipants({ userId: 'userId' })] });
@@ -58,7 +58,7 @@ beforeEach(() => {
 	store.addMeetings([meeting]);
 });
 describe('useGeneralMeetingControl hook', () => {
-	test('Show a snackbar when the WebSocket connection is restored and the user is still in the meeting', async () => {
+	test('Show a snackbar and refresh the meeting when the WebSocket connection is restored', async () => {
 		const spyOnGetMeetingByMeetingId = vi.spyOn(api, 'getMeetingByMeetingId');
 		spyOnGetMeetingByMeetingId.mockImplementation(() => Promise.resolve(meeting));
 		renderHook(() => useGeneralMeetingControls(meeting.id), {
@@ -75,16 +75,23 @@ describe('useGeneralMeetingControl hook', () => {
 				screen.getByText('Connection re-established, meeting can continue without interruption.')
 			).toBeInTheDocument();
 		});
+		expect(spyOnGetMeetingByMeetingId).toHaveBeenCalledWith(meeting.id);
 	});
 
-	test('Automatically close the meeting if the WebSocket connection is restored but the user is no longer in the meeting', async () => {
-		const spyOnGetMeetingByMeetingId = vi.spyOn(api, 'getMeetingByMeetingId');
-		spyOnGetMeetingByMeetingId.mockImplementation(() =>
-			Promise.resolve({
-				...meeting,
-				participants: []
-			})
-		);
+	test.each([
+		{
+			name: 'the refreshed meeting no longer lists the user',
+			refresh: (): Promise<typeof meeting> => Promise.resolve({ ...meeting, participants: [] })
+		},
+		{
+			name: 'the meeting refresh fails',
+			refresh: (): Promise<typeof meeting> => Promise.reject(new Error('Controlled error'))
+		}
+	])('A WebSocket reconnection does not close the meeting when $name', async ({ refresh }) => {
+		const spyOnGetMeetingByMeetingId = vi
+			.spyOn(api, 'getMeetingByMeetingId')
+			.mockImplementation(refresh);
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
 		renderHook(() => useGeneralMeetingControls(meeting.id), {
 			wrapper: ProvidersWrapper
 		});
@@ -94,9 +101,13 @@ describe('useGeneralMeetingControl hook', () => {
 		act(() => {
 			useStore.getState().setWebsocketStatus(true);
 		});
-		await waitFor(() => {
-			expect(mockGoToInfoPage).toHaveBeenCalledWith(PAGE_INFO_TYPE.GENERAL_ERROR);
-		});
+		await waitFor(() => expect(spyOnGetMeetingByMeetingId).toHaveBeenCalledWith(meeting.id));
+		await act(() => vi.advanceTimersByTimeAsync(0));
+		expect(
+			screen.getByText('Connection re-established, meeting can continue without interruption.')
+		).toBeInTheDocument();
+		expect(mockGoToInfoPage).not.toHaveBeenCalled();
+		expect(useStore.getState().activeMeeting?.mediaSession).toBe(mediaSession);
 	});
 
 	test.each([
@@ -147,7 +158,7 @@ describe('useGeneralMeetingControl hook', () => {
 		);
 	});
 
-	test.each([
+	const endings = [
 		{
 			name: 'kicked',
 			reason: DisconnectReason.PARTICIPANT_REMOVED,
@@ -183,8 +194,15 @@ describe('useGeneralMeetingControl hook', () => {
 					meetingId: meeting.id
 				})
 		}
-	])(
-		'When the meeting is $name, the final LiveKit disconnection is not retried and the WSC event disposes the session',
+	];
+
+	const disconnectFromLiveKit = (room: MockLiveKitRoom, reason: DisconnectReason): void => {
+		Object.assign(room, { state: ConnectionState.Disconnected });
+		room.emit(RoomEvent.Disconnected, reason);
+	};
+
+	test.each(endings)(
+		'When the meeting is $name and LiveKit reports it first, the page is shown once without a retry',
 		async ({ reason, infoPage, sendWscEvent }) => {
 			useStore.getState().addRooms([createMockRoom({ id: meeting.roomId, type: RoomType.GROUP })]);
 			const room = await connectMediaSession();
@@ -192,25 +210,95 @@ describe('useGeneralMeetingControl hook', () => {
 				wrapper: ProvidersWrapper
 			});
 
-			act(() => {
-				room.state = ConnectionState.Disconnected;
-				room.emit(RoomEvent.Disconnected, reason);
-			});
-			expect(useStore.getState().meetingMedia?.connectionState).toBe(
-				MediaConnectionState.DISCONNECTED
-			);
-			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
-			expect(room.connect).toHaveBeenCalledTimes(1);
-			expect(room.disconnect).not.toHaveBeenCalled();
-
-			act(() => sendWscEvent());
+			act(() => disconnectFromLiveKit(room, reason));
 			await waitFor(() => expect(mockGoToInfoPage).toHaveBeenCalledWith(infoPage));
-			expect(room.disconnect).toHaveBeenCalledWith(true);
 			expect(useStore.getState().activeMeeting).toBeUndefined();
 			expect(useStore.getState().meetingMedia).toBeUndefined();
+			expect(room.disconnect).toHaveBeenCalledWith(true);
 			expect(room.listenerCount(RoomEvent.Disconnected)).toBe(0);
+
+			act(() => sendWscEvent());
 			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
+			expect(mockGoToInfoPage).toHaveBeenCalledOnce();
 			expect(room.connect).toHaveBeenCalledTimes(1);
 		}
 	);
+
+	test.each(endings)(
+		'When the meeting is $name and the WSC event comes first, the page is shown once without a retry',
+		async ({ reason, infoPage, sendWscEvent }) => {
+			useStore.getState().addRooms([createMockRoom({ id: meeting.roomId, type: RoomType.GROUP })]);
+			const room = await connectMediaSession();
+			renderHook(() => useGeneralMeetingControls(meeting.id), {
+				wrapper: ProvidersWrapper
+			});
+
+			act(() => sendWscEvent());
+			await waitFor(() => expect(mockGoToInfoPage).toHaveBeenCalledWith(infoPage));
+			expect(useStore.getState().activeMeeting).toBeUndefined();
+			expect(useStore.getState().meetingMedia).toBeUndefined();
+			expect(room.disconnect).toHaveBeenCalledWith(true);
+			expect(room.listenerCount(RoomEvent.Disconnected)).toBe(0);
+
+			act(() => disconnectFromLiveKit(room, reason));
+			await act(() => vi.advanceTimersByTimeAsync(sum(RETRY_DELAYS_MS)));
+			expect(mockGoToInfoPage).toHaveBeenCalledOnce();
+			expect(room.connect).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	test('A removal reported by LiveKit from a virtual room shows the virtual room page', async () => {
+		useStore
+			.getState()
+			.addRooms([createMockRoom({ id: meeting.roomId, type: RoomType.TEMPORARY })]);
+		const room = await connectMediaSession();
+		renderHook(() => useGeneralMeetingControls(meeting.id), {
+			wrapper: ProvidersWrapper
+		});
+		act(() => disconnectFromLiveKit(room, DisconnectReason.PARTICIPANT_REMOVED));
+		await waitFor(() =>
+			expect(mockGoToInfoPage).toHaveBeenCalledExactlyOnceWith(
+				PAGE_INFO_TYPE.KICKED_FROM_VIRTUAL_ROOM
+			)
+		);
+	});
+
+	test('A declined call stays on the declined page when the room is then deleted', async () => {
+		const room = await connectMediaSession();
+		renderHook(() => useGeneralMeetingControls(meeting.id), {
+			wrapper: ProvidersWrapper
+		});
+		act(() => {
+			sendCustomEvent({
+				name: EventName.MEETING_DECLINED,
+				data: {
+					type: WsEventType.MEETING_DECLINED,
+					sentDate,
+					meetingId: meeting.id,
+					userId: 'otherUserId'
+				}
+			});
+		});
+		act(() => disconnectFromLiveKit(room, DisconnectReason.ROOM_DELETED));
+		await act(() => vi.advanceTimersByTimeAsync(0));
+		expect(mockGoToInfoPage).toHaveBeenCalledExactlyOnceWith(
+			PAGE_INFO_TYPE.MEETING_DECLINED,
+			meeting.id
+		);
+	});
+
+	test('A media end reported for another meeting is ignored', async () => {
+		renderHook(() => useGeneralMeetingControls(meeting.id), {
+			wrapper: ProvidersWrapper
+		});
+		act(() => {
+			sendCustomEvent({
+				name: EventName.MEETING_MEDIA_ENDED,
+				data: { meetingId: 'otherMeetingId', reason: MediaEndReason.STOPPED }
+			});
+		});
+		await act(() => vi.advanceTimersByTimeAsync(0));
+		expect(mockGoToInfoPage).not.toHaveBeenCalled();
+		expect(useStore.getState().activeMeeting?.meetingId).toBe(meeting.id);
+	});
 });

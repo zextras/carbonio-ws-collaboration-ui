@@ -30,7 +30,11 @@ import { SOUND_NOTIFICATION_PARTICIPANT_THRESHOLD } from '../../constants/appCon
 import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
 import useStore from '../../store/Store';
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
-import { MediaConnectionState, ParticipantCallState } from '../../types/store/MeetingMediaTypes';
+import {
+	MediaConnectionState,
+	MediaEndReason,
+	ParticipantCallState
+} from '../../types/store/MeetingMediaTypes';
 import { RootStore } from '../../types/store/StoreTypes';
 import { MeetingSoundFeedback, sendAudioFeedback } from '../../utils/MeetingsUtils';
 import { getAudioStream, getScreenStream, getVideoStream } from '../../utils/UserMediaManager';
@@ -51,11 +55,11 @@ export const HAND_RAISED_AT_ATTRIBUTE = 'hand_raised_at';
 
 export const MODERATION_TOPIC = 'carbonio.moderation';
 
-const FINAL_DISCONNECT_REASONS: ReadonlyArray<DisconnectReason> = [
-	DisconnectReason.DUPLICATE_IDENTITY,
-	DisconnectReason.PARTICIPANT_REMOVED,
-	DisconnectReason.ROOM_DELETED
-];
+const FINAL_DISCONNECT_REASONS: ReadonlyMap<DisconnectReason, MediaEndReason> = new Map([
+	[DisconnectReason.DUPLICATE_IDENTITY, MediaEndReason.CLASHED],
+	[DisconnectReason.PARTICIPANT_REMOVED, MediaEndReason.KICKED],
+	[DisconnectReason.ROOM_DELETED, MediaEndReason.STOPPED]
+]);
 
 const MICROPHONE_OPTIONS: TrackPublishOptions = { source: Track.Source.Microphone };
 
@@ -670,8 +674,13 @@ export default class MeetingMediaSession {
 		const store = useStore.getState();
 		store.clearRemoteMedia(this.meetingId, this.myUserId);
 		this.syncParticipant(this.room.localParticipant, false);
-		if (reason !== undefined && FINAL_DISCONNECT_REASONS.includes(reason)) {
+		const endReason = reason === undefined ? undefined : FINAL_DISCONNECT_REASONS.get(reason);
+		if (endReason) {
 			store.setMediaConnectionState(this.meetingId, MediaConnectionState.DISCONNECTED);
+			sendCustomEvent({
+				name: EventName.MEETING_MEDIA_ENDED,
+				data: { meetingId: this.meetingId, reason: endReason }
+			});
 			return;
 		}
 		this.scheduleRetry();
