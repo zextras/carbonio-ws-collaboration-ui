@@ -26,6 +26,7 @@ import { first } from 'lodash';
 import RemoteAudioPlayer from './RemoteAudioPlayer';
 import { buildRoomOptions } from './roomOptions';
 import { fetchTurnIceServers } from './TurnCredentials';
+import { getParticipantAudioStatus } from '../../store/selectors/MeetingSelectors';
 import useStore from '../../store/Store';
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import { MediaConnectionState } from '../../types/store/MeetingMediaTypes';
@@ -269,6 +270,7 @@ export default class MeetingMediaSession {
 	}
 
 	private async setMicrophoneSource(mediaStreamTrack: MediaStreamTrack): Promise<void> {
+		mediaStreamTrack.addEventListener('ended', () => this.onMicrophoneEnded(mediaStreamTrack));
 		const previous = this.micTrack;
 		if (previous && this.isPublished(previous)) {
 			const previousMediaStreamTrack = previous.mediaStreamTrack;
@@ -285,6 +287,19 @@ export default class MeetingMediaSession {
 		this.micTrack = track;
 		this.storeLocalTrack(STREAM_TYPE.AUDIO, track);
 		await this.publishWhenConnected(track, MICROPHONE_OPTIONS);
+	}
+
+	private turnMicrophoneOff(): Promise<unknown> {
+		const wasOn =
+			!this.micMuted ||
+			getParticipantAudioStatus(useStore.getState(), this.meetingId, this.myUserId);
+		this.muteMicrophone();
+		return wasOn ? updateAudioStreamStatus(this.meetingId, false) : Promise.resolve();
+	}
+
+	private onMicrophoneEnded(mediaStreamTrack: MediaStreamTrack): void {
+		if (this.closed || this.micTrack?.mediaStreamTrack !== mediaStreamTrack) return;
+		this.turnMicrophoneOff().catch((reason) => console.warn(reason));
 	}
 
 	muteMicrophone(): void {
@@ -323,9 +338,18 @@ export default class MeetingMediaSession {
 		const track = new LocalVideoTrack(firstTrack(stream, 'video'), undefined, true);
 		this.cameraStream = stream;
 		this.cameraTrack = track;
+		this.watchCamera(stream);
 		useStore.getState().setLocalStreams(STREAM_TYPE.VIDEO, stream);
 		this.storeLocalTrack(STREAM_TYPE.VIDEO, track);
 		await this.publishWhenConnected(track, CAMERA_OPTIONS);
+	}
+
+	private watchCamera(stream: MediaStream): void {
+		first(stream.getVideoTracks())?.addEventListener('ended', () => {
+			if (!this.closed && this.cameraStream === stream) {
+				this.stopVideo().catch((reason) => console.warn(reason));
+			}
+		});
 	}
 
 	private async releaseCamera(): Promise<void> {
@@ -392,6 +416,7 @@ export default class MeetingMediaSession {
 			}
 			const previousStream = this.cameraStream;
 			this.cameraStream = stream;
+			this.watchCamera(stream);
 			if (!this.processedVideoTrack) await this.setCameraOutput(firstTrack(stream, 'video'));
 			stopStream(previousStream);
 			const store = useStore.getState();

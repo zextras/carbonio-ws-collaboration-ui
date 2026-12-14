@@ -29,6 +29,7 @@ import {
 	MockLiveKitRoom,
 	MockLocalTrack
 } from '../../tests/createLiveKitMock';
+import { createMockMeeting, createMockParticipants } from '../../tests/createMock';
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import { MediaConnectionState } from '../../types/store/MeetingMediaTypes';
 import { AttributesList } from '../../types/store/SessionTypes';
@@ -69,6 +70,17 @@ const connectedSession = async (
 	await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
 	return created;
 };
+
+const endTrack = (mediaStreamTrack: MediaStreamTrack): void => {
+	Object.assign(mediaStreamTrack, { readyState: 'ended' });
+	const addEventListener = mediaStreamTrack.addEventListener as ReturnType<typeof vi.fn>;
+	addEventListener.mock.calls
+		.filter(([event]) => event === 'ended')
+		.forEach(([, listener]) => listener());
+};
+
+const publishedTrack = (source: Track.Source): MockLocalTrack | undefined =>
+	room.localParticipant.getTrackPublication(source)?.track as MockLocalTrack | undefined;
 
 let getMediaConnection: ReturnType<typeof vi.spyOn>;
 let updateMediaOffer: ReturnType<typeof vi.spyOn>;
@@ -620,6 +632,109 @@ describe('MeetingMediaSession', () => {
 				expect(updateMediaOffer).toHaveBeenLastCalledWith(meetingId, STREAM_TYPE.SCREEN, false)
 			);
 			expect(localTrack(STREAM_TYPE.SCREEN)).toBeUndefined();
+		});
+	});
+
+	describe('Device unplug', () => {
+		test('an unplugged microphone is muted and turns the audio flag off when it was on', async () => {
+			await connectedSession({ enabled: true });
+			await vi.waitFor(() => expect(updateAudioStreamStatus).toHaveBeenCalledWith(meetingId, true));
+			const microphone = localTrack(STREAM_TYPE.AUDIO);
+			endTrack(microphone!.mediaStreamTrack);
+			expect(microphone?.mute).toHaveBeenCalled();
+			expect(microphone?.isMuted).toBe(true);
+			await vi.waitFor(() =>
+				expect(updateAudioStreamStatus).toHaveBeenLastCalledWith(meetingId, false)
+			);
+			expect(publishedTrack(Track.Source.Microphone)).toBe(microphone);
+		});
+
+		test('an unplugged microphone turns the audio flag off when only the flag was on', async () => {
+			useStore.getState().addMeetings([
+				createMockMeeting({
+					id: meetingId,
+					participants: [createMockParticipants({ userId: myUserId, audioStreamEnabled: true })]
+				})
+			]);
+			await connectedSession();
+			await vi.waitFor(() => expect(localTrack(STREAM_TYPE.AUDIO)).toBeDefined());
+			endTrack(localTrack(STREAM_TYPE.AUDIO)!.mediaStreamTrack);
+			expect(updateAudioStreamStatus).toHaveBeenCalledExactlyOnceWith(meetingId, false);
+		});
+
+		test('an unplugged microphone does not call the audio API when the flag is already off', async () => {
+			await connectedSession();
+			await vi.waitFor(() => expect(localTrack(STREAM_TYPE.AUDIO)).toBeDefined());
+			const microphone = localTrack(STREAM_TYPE.AUDIO);
+			endTrack(microphone!.mediaStreamTrack);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(microphone?.isMuted).toBe(true);
+			expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+		});
+
+		test('after a switch only the new microphone is watched', async () => {
+			const created = await connectedSession({ enabled: true });
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Microphone)).toBeDefined());
+			const microphone = localTrack(STREAM_TYPE.AUDIO);
+			const previousMediaStreamTrack = microphone!.mediaStreamTrack;
+			await created.switchMicrophone('mic2');
+			updateAudioStreamStatus.mockClear();
+			endTrack(previousMediaStreamTrack);
+			expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+			endTrack(microphone!.mediaStreamTrack);
+			expect(updateAudioStreamStatus).toHaveBeenCalledExactlyOnceWith(meetingId, false);
+		});
+
+		test('an unplugged camera stops the video and turns the video flag off', async () => {
+			const created = await connectedSession();
+			const capture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValueOnce(capture);
+			await created.startVideo();
+			const camera = localTrack(STREAM_TYPE.VIDEO);
+			await created.setVideoProcessorOutput(createMockMediaStreamTrack('video', { id: 'canvas' }));
+			endTrack(capture.getVideoTracks()[0]);
+			await vi.waitFor(() =>
+				expect(updateMediaOffer).toHaveBeenLastCalledWith(meetingId, STREAM_TYPE.VIDEO, false)
+			);
+			expect(room.localParticipant.unpublishTrack).toHaveBeenCalledWith(camera, false);
+			expect(camera?.stop).toHaveBeenCalled();
+			expect(localTrack(STREAM_TYPE.VIDEO)).toBeUndefined();
+		});
+
+		test('after a camera switch only the new camera is watched', async () => {
+			const created = await connectedSession();
+			const firstCapture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			const secondCapture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			vi.spyOn(UserMediaManager, 'getVideoStream')
+				.mockResolvedValueOnce(firstCapture)
+				.mockResolvedValueOnce(secondCapture);
+			await created.startVideo();
+			await created.switchCamera('cam2');
+			updateMediaOffer.mockClear();
+			endTrack(firstCapture.getVideoTracks()[0]);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(updateMediaOffer).not.toHaveBeenCalled();
+			expect(localTrack(STREAM_TYPE.VIDEO)).toBeDefined();
+			endTrack(secondCapture.getVideoTracks()[0]);
+			await vi.waitFor(() =>
+				expect(updateMediaOffer).toHaveBeenCalledExactlyOnceWith(
+					meetingId,
+					STREAM_TYPE.VIDEO,
+					false
+				)
+			);
+		});
+
+		test('an unplugged camera does not call the video API when the video is already off', async () => {
+			const created = await connectedSession();
+			const capture = createMockMediaStream([createMockMediaStreamTrack('video')]);
+			vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValueOnce(capture);
+			await created.startVideo();
+			await created.stopVideo();
+			updateMediaOffer.mockClear();
+			endTrack(capture.getVideoTracks()[0]);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(updateMediaOffer).not.toHaveBeenCalled();
 		});
 	});
 });
