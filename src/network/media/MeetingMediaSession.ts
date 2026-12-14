@@ -40,6 +40,8 @@ export type InitialMediaSettings = {
 
 export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
 
+export const TURN_ATTEMPTS = 3;
+
 const FINAL_DISCONNECT_REASONS: ReadonlyArray<DisconnectReason> = [
 	DisconnectReason.DUPLICATE_IDENTITY,
 	DisconnectReason.PARTICIPANT_REMOVED,
@@ -105,6 +107,8 @@ export default class MeetingMediaSession {
 	private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 	private connectionEpoch = 0;
+
+	private turnFailures = 0;
 
 	private audioUnlockArmed = false;
 
@@ -205,7 +209,7 @@ export default class MeetingMediaSession {
 		this.establishing = true;
 		try {
 			const [iceServers, connection] = await Promise.all([
-				fetchTurnIceServers(this.meetingId),
+				this.fetchIceServers(),
 				getMediaConnection(this.meetingId)
 			]);
 			if (this.closed) return;
@@ -217,6 +221,19 @@ export default class MeetingMediaSession {
 			this.scheduleRetry();
 		} finally {
 			this.establishing = false;
+		}
+	}
+
+	private async fetchIceServers(): Promise<RTCIceServer[]> {
+		try {
+			const iceServers = await fetchTurnIceServers(this.meetingId);
+			this.turnFailures = 0;
+			return iceServers;
+		} catch (reason) {
+			this.turnFailures += 1;
+			if (this.turnFailures < TURN_ATTEMPTS) throw reason;
+			console.warn(reason);
+			return [];
 		}
 	}
 

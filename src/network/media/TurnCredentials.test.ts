@@ -33,8 +33,8 @@ describe('fetchTurnIceServers', () => {
 		expect(await fetchTurnIceServers('meetingId')).toStrictEqual([]);
 	});
 
-	test('returns no ICE server when the request fails', async () => {
+	test('rejects when the request fails', async () => {
 		mockFetchAPI.mockRejectedValueOnce(new Error('Controlled error'));
-		expect(await fetchTurnIceServers('meetingId')).toStrictEqual([]);
+		await expect(fetchTurnIceServers('meetingId')).rejects.toThrow('Controlled error');
 	});
 });

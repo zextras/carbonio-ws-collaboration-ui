@@ -14,7 +14,11 @@ import {
 } from 'livekit-client';
 import { noop } from 'lodash';
 
-import MeetingMediaSession, { InitialMediaSettings, RETRY_DELAYS_MS } from './MeetingMediaSession';
+import MeetingMediaSession, {
+	InitialMediaSettings,
+	RETRY_DELAYS_MS,
+	TURN_ATTEMPTS
+} from './MeetingMediaSession';
 import { REMOTE_AUDIO_CONTAINER_ID } from './RemoteAudioPlayer';
 import * as TurnCredentials from './TurnCredentials';
 import useStore from '../../store/Store';
@@ -152,6 +156,47 @@ describe('MeetingMediaSession', () => {
 			expect(room.connect).toHaveBeenCalledWith(expect.any(String), mediaConnection.token, {
 				rtcConfig: { iceServers: [] }
 			});
+		});
+
+		test('retries the connection when the TURN credentials cannot be fetched', async () => {
+			const fetchTurnIceServers = vi
+				.spyOn(TurnCredentials, 'fetchTurnIceServers')
+				.mockRejectedValueOnce(new Error('Controlled error: TURN unavailable'));
+			createSession();
+			session?.connect();
+			await vi.waitFor(() =>
+				expect(media()?.connectionState).toBe(MediaConnectionState.RECONNECTING)
+			);
+			expect(room.connect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+			await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
+			expect(fetchTurnIceServers).toHaveBeenCalledTimes(2);
+			expect(room.connect).toHaveBeenCalledExactlyOnceWith(
+				expect.any(String),
+				mediaConnection.token,
+				{ rtcConfig: { iceServers } }
+			);
+		});
+
+		test('connects without TURN after a bounded number of failed TURN fetches', async () => {
+			const fetchTurnIceServers = vi
+				.spyOn(TurnCredentials, 'fetchTurnIceServers')
+				.mockRejectedValue(new Error('Controlled error: TURN unavailable'));
+			createSession();
+			session?.connect();
+			await vi.waitFor(() =>
+				expect(media()?.connectionState).toBe(MediaConnectionState.RECONNECTING)
+			);
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+			expect(room.connect).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1]);
+			await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
+			expect(fetchTurnIceServers).toHaveBeenCalledTimes(TURN_ATTEMPTS);
+			expect(room.connect).toHaveBeenCalledExactlyOnceWith(
+				expect.any(String),
+				mediaConnection.token,
+				{ rtcConfig: { iceServers: [] } }
+			);
 		});
 
 		test('connect is idempotent', async () => {
