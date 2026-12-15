@@ -80,9 +80,6 @@ export const getNameOfFirstTalkingUser = (store: RootStore): string | undefined 
 export const getUserIsTalking = (store: RootStore, userId: string): boolean =>
 	!!store.meetingMedia?.talkingUsers.includes(userId);
 
-export const getAudioPlaybackBlocked = (store: RootStore): boolean =>
-	!!store.meetingMedia?.audioPlaybackBlocked;
-
 const getCallState = (
 	store: RootStore,
 	meetingId: string | undefined,
@@ -117,12 +114,6 @@ export const getParticipantScreenStatus = (
 	meetingId: string | undefined,
 	userId: string | undefined
 ): boolean => getCallState(store, meetingId, userId)?.screen ?? false;
-
-export const getParticipantScreenSince = (
-	store: RootStore,
-	meetingId: string | undefined,
-	userId: string | undefined
-): string | undefined => getCallState(store, meetingId, userId)?.screenSince;
 
 export const getUserHasHandRaised = (store: RootStore, userId: string): boolean =>
 	!!store.meetingMedia?.participants[userId]?.handRaisedAt;

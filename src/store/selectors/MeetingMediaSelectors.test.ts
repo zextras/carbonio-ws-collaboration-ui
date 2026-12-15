@@ -7,7 +7,6 @@
 import { ConnectionQuality, Track } from 'livekit-client';
 
 import {
-	getAudioPlaybackBlocked,
 	getConnectionQualityLevel,
 	getHandRaisedList,
 	getIsMediaConnected,
@@ -147,12 +146,6 @@ describe('Meeting media selectors', () => {
 		test('getNameOfFirstTalkingUser is undefined when nobody talks', () => {
 			expect(getNameOfFirstTalkingUser(useStore.getState())).toBeUndefined();
 		});
-	});
-
-	test('getAudioPlaybackBlocked reflects the autoplay state', () => {
-		expect(getAudioPlaybackBlocked(useStore.getState())).toBe(false);
-		useStore.getState().setAudioPlaybackBlocked(meetingId, true);
-		expect(getAudioPlaybackBlocked(useStore.getState())).toBe(true);
 	});
 
 	describe('Call state', () => {

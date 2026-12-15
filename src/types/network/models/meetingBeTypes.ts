@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { STREAM_TYPE } from '../../store/ActiveMeetingTypes';
-
 export type MeetingBe = {
 	id: string;
 	name: string;
@@ -49,19 +47,4 @@ export type MeetingUser = {
 export type MediaConnection = {
 	path: string;
 	token: string;
-};
-
-export type StreamInfo = {
-	userId: string;
-	type: STREAM_TYPE;
-	mid: string;
-};
-
-export type StreamMap = {
-	[key: string]: {
-		userId: string;
-		type: STREAM_TYPE;
-		stream: MediaStream;
-		mid?: string;
-	};
 };
