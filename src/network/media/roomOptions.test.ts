@@ -25,10 +25,39 @@ describe('LiveKit room options', () => {
 		);
 	});
 
-	test('keeps the local tracks alive across disconnections', () => {
+	test('lets LiveKit stop the local tracks it unpublishes and leave with the page', () => {
 		const options = buildRoomOptions(undefined);
-		expect(options.stopLocalTrackOnUnpublish).toBe(false);
+		expect(options.stopLocalTrackOnUnpublish).toBe(true);
 		expect(options.disconnectOnPageLeave).toBe(true);
+	});
+
+	test('captures the microphone with the browser audio processing on', () => {
+		expect(buildRoomOptions(undefined).audioCaptureDefaults).toStrictEqual({
+			echoCancellation: true,
+			noiseSuppression: true,
+			autoGainControl: true
+		});
+	});
+
+	test('captures on the devices chosen before joining', () => {
+		const { audioCaptureDefaults, videoCaptureDefaults } = buildRoomOptions(undefined, {
+			audioDeviceId: 'mic1',
+			videoDeviceId: 'cam1'
+		});
+		expect(audioCaptureDefaults?.deviceId).toBe('mic1');
+		expect(videoCaptureDefaults?.deviceId).toBe('cam1');
+	});
+
+	test('captures the camera at the resolution of the top tier', () => {
+		expect(buildRoomOptions(undefined).videoCaptureDefaults?.resolution).toStrictEqual(
+			presetForHeight(720).resolution
+		);
+		expect(
+			buildRoomOptions([
+				{ name: 'low', height: 180 },
+				{ name: 'high', height: 540 }
+			]).videoCaptureDefaults?.resolution
+		).toEqual(expect.objectContaining({ width: 960, height: 540 }));
 	});
 
 	test('uses 180p, 360p and 720p when the session has no tiers', () => {

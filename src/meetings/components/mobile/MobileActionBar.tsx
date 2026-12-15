@@ -23,7 +23,6 @@ import {
 } from '../../../store/selectors/MeetingMediaSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import useStore from '../../../store/Store';
-import { getFrontCameraStream } from '../../../utils/UserMediaManager';
 import { PAGE_INFO_TYPE } from '../../contexts/routerContext';
 import { MobileMeetingView } from '../../views/mobile/MeetingSkeletonMobile';
 
@@ -73,7 +72,7 @@ const MobileActionBar = ({ meetingId, view, setView }: MobileActionBarProps): Re
 			if (videoStatus) {
 				await mediaSession?.stopVideo();
 			} else {
-				await mediaSession?.startVideo(undefined, getFrontCameraStream);
+				await mediaSession?.startVideo({ facingMode: 'user' });
 			}
 		} catch (reason) {
 			console.error(reason);

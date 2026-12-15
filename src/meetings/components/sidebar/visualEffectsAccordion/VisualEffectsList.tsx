@@ -10,10 +10,10 @@ import { Container, Icon, Text } from '@zextras/carbonio-design-system';
 import { map } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
-import useVirtualBackground from '../../../../hooks/useVirtualBackground';
 import { getBackgroundImage } from '../../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../../store/Store';
 import { VirtualBackgroundType } from '../../../../types/store/ActiveMeetingTypes';
+import { virtualBackgroundImages } from '../../virtualBackground/virtualBackgroundImages';
 
 const PictureContainer = styled(Container)<{ $picture?: string | false; $isSelected: boolean }>`
 	aspect-ratio: 1.2959;
@@ -45,8 +45,6 @@ const VisualEffectsList: FC = () => {
 	const [t] = useTranslation();
 	const setBackgroundImage = useStore((store) => store.setBackgroundImage);
 	const backgroundSelected = useStore(getBackgroundImage);
-
-	const { virtualBackgroundImages } = useVirtualBackground();
 
 	const backgroundTiles = useMemo(
 		() =>
@@ -90,7 +88,7 @@ const VisualEffectsList: FC = () => {
 					</PictureContainer>
 				);
 			}),
-		[backgroundSelected, setBackgroundImage, t, virtualBackgroundImages]
+		[backgroundSelected, setBackgroundImage, t]
 	);
 
 	return (

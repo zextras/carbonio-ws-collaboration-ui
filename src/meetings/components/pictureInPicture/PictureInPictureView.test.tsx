@@ -23,7 +23,6 @@ import { routerContextSetup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
 import { MemberBe, RoomBe } from '../../../types/network/models/roomBeTypes';
 import { UserBe } from '../../../types/network/models/userBeTypes';
-import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { MeetingParticipant } from '../../../types/store/MeetingTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
@@ -64,7 +63,6 @@ const storeSetupGroupMeetingPip = (): { user: UserEvent; store: RootStore } => {
 	store.addRooms([room]);
 	store.addMeetings([meeting]);
 	store.meetingConnection(meeting.id);
-	store.setLocalStreams(STREAM_TYPE.VIDEO, new MediaStream());
 	store.setAttributes(createMockAttributesList());
 	store.setMediaTalkingUsers(meeting.id, [user2.id]);
 	const { user } = routerContextSetup(<PictureInPictureView />, { meetingId: meeting.id });

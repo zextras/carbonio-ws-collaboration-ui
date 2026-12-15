@@ -70,7 +70,9 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Apache License 2.0 (Apache-2.0) applies to:
 
-@mediapipe/selfie_segmentation, Copyright The Closure Library Authors.
+@livekit/track-processors, Copyright LiveKit, Inc.
+@mediapipe/tasks-vision, Copyright 2022 The MediaPipe Authors.
+MediaPipe selfie segmenter model (src/meetings/assets/models/selfie_segmenter.tflite), Copyright 2023 Google LLC
 jest-junit, Copyright 2019 Jason Palmer
 livekit-client, Copyright 2021 LiveKit, Inc.
 

@@ -12,11 +12,7 @@ import MeetingSkeleton from './MeetingSkeleton';
 import { mockGoToInfoPage } from '../../hooks/__mocks__/useRouting';
 import * as api from '../../network/apis/MeetingsApi';
 import useStore from '../../store/Store';
-import {
-	createMockMediaStream,
-	createMockMediaStreamTrack,
-	setMockCallState
-} from '../../tests/createLiveKitMock';
+import { setMockCallState } from '../../tests/createLiveKitMock';
 import {
 	createMockAttributesList,
 	createMockMeeting,
@@ -32,7 +28,6 @@ import { STREAM_TYPE, VirtualBackgroundType } from '../../types/store/ActiveMeet
 import { MeetingParticipant } from '../../types/store/MeetingTypes';
 import { RoomType } from '../../types/store/RoomTypes';
 import { RootStore } from '../../types/store/StoreTypes';
-import { mockInitialize } from '../components/virtualBackground/__mocks__/SelfieSegmentationManager';
 import { MEETINGS_ROUTES, PAGE_INFO_TYPE } from '../contexts/routerContext';
 
 const meetingActionBarLabel = 'meeting-action-bar';
@@ -74,7 +69,6 @@ const storeSetupGroupMeetingSkeleton = (): { user: UserEvent; store: RootStore }
 	store.addRooms([room]);
 	store.addMeetings([meeting]);
 	store.meetingConnection(meeting.id, { enabled: false }, { enabled: true, deviceId: 'videoId' });
-	store.setLocalStreams(STREAM_TYPE.VIDEO, new MediaStream());
 	store.setAttributes(createMockAttributesList());
 	const { user } = routerContextSetup(<MeetingSkeleton />, {
 		route: MEETINGS_ROUTES.MEETING,
@@ -85,8 +79,6 @@ const storeSetupGroupMeetingSkeleton = (): { user: UserEvent; store: RootStore }
 };
 
 vi.mock('../../hooks/useRouting');
-vi.mock('../components/virtualBackground/SelfieSegmentationManager');
-vi.mock('../../utils/MeetingsUtils');
 
 describe('Sidebar interactions', () => {
 	test('Enable full screen and sidebar must be closed', async () => {
@@ -205,30 +197,21 @@ describe('Meeting action bar interaction with skeleton', () => {
 });
 
 describe('Virtual Background setup', () => {
-	test('turn on and off blur', async () => {
-		HTMLCanvasElement.prototype.captureStream = vi
-			.fn()
-			.mockReturnValue(createMockMediaStream([createMockMediaStreamTrack('video')]));
-
+	test('turning blur on and off sets the background of the media session', async () => {
 		const { store } = storeSetupGroupMeetingSkeleton();
-		expect(store.activeMeeting).not.toBeDefined();
+		const setBackground = vi.spyOn(
+			useStore.getState().activeMeeting!.mediaSession,
+			'setBackground'
+		);
 
-		// turn on blur
 		act(() => {
 			store.setBackgroundImage(VirtualBackgroundType.BLUR);
 		});
+		await waitFor(() => expect(setBackground).toHaveBeenLastCalledWith(VirtualBackgroundType.BLUR));
 
-		await waitFor(() => {
-			const updatedStore = useStore.getState();
-			expect(updatedStore.activeMeeting?.virtualBackground.updatedStream).toBeDefined();
-		});
-		expect(mockInitialize).toHaveBeenCalled();
-
-		// turn off blur
 		act(() => {
 			store.setBackgroundImage(VirtualBackgroundType.NONE);
 		});
-		const updatedStore2 = useStore.getState();
-		expect(updatedStore2.activeMeeting?.virtualBackground.updatedStream).not.toBeDefined();
+		await waitFor(() => expect(setBackground).toHaveBeenLastCalledWith(VirtualBackgroundType.NONE));
 	});
 });

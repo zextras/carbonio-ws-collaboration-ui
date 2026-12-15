@@ -52,9 +52,6 @@ export const getSelectedAudioDeviceId = (store: RootStore): string | undefined =
 export const getSelectedVideoDeviceId = (store: RootStore): string | undefined =>
 	store.activeMeeting?.localStreams?.selectedVideoDeviceId;
 
-export const getLocalStreamVideo = (store: RootStore): MediaStream | undefined =>
-	store.activeMeeting?.localStreams?.video;
-
 export const getMeetingCarouselVisibility = (store: RootStore): boolean =>
 	!!store.activeMeeting?.isCarouselVisible;
 
@@ -63,6 +60,3 @@ export const getPinnedTile = (store: RootStore): TileData | undefined =>
 
 export const getBackgroundImage = (store: RootStore): VirtualBackgroundType =>
 	store.activeMeeting?.virtualBackground.backgroundImage ?? VirtualBackgroundType.NONE;
-
-export const getUpdatedStream = (store: RootStore): MediaStream | undefined =>
-	store.activeMeeting?.virtualBackground?.updatedStream;

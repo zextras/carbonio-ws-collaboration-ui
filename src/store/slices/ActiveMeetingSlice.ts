@@ -82,31 +82,6 @@ export const useActiveMeetingSlice: StateCreator<
 			'AM/MEETING_DISCONNECTION'
 		);
 	},
-	setLocalStreams: (streamType: STREAM_TYPE, stream: MediaStream): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!draft.activeMeeting) return;
-				draft.activeMeeting.localStreams[streamType] = stream;
-			}),
-			false,
-			'AM/SET_LOCAL_STREAM'
-		);
-	},
-	removeLocalStreams: (streamType: STREAM_TYPE): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!draft.activeMeeting) return;
-
-				if (streamType === STREAM_TYPE.VIDEO || streamType === STREAM_TYPE.SCREEN) {
-					const stream = draft.activeMeeting.localStreams[streamType];
-					stream?.getTracks().forEach((track) => track.stop());
-				}
-				delete draft.activeMeeting.localStreams[streamType];
-			}),
-			false,
-			'AM/SET_LOCAL_STREAM'
-		);
-	},
 	setSelectedDeviceId: (streamType: STREAM_TYPE, deviceId: string): void => {
 		set(
 			produce((draft: RootStore) => {
@@ -190,26 +165,6 @@ export const useActiveMeetingSlice: StateCreator<
 			}),
 			false,
 			'AM/SET_PINNED_TILE'
-		);
-	},
-	setBackgroundStream: (stream: MediaStream): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!draft.activeMeeting) return;
-				draft.activeMeeting.virtualBackground.updatedStream = stream;
-			}),
-			false,
-			'AM/SET_BACKGROUND_STREAM'
-		);
-	},
-	removeBackgroundStream: (): void => {
-		set(
-			produce((draft: RootStore) => {
-				if (!draft.activeMeeting) return;
-				delete draft.activeMeeting.virtualBackground.updatedStream;
-			}),
-			false,
-			'AM/REMOVE_BACKGROUND_STREAM'
 		);
 	},
 	setBackgroundImage: (image: VirtualBackgroundType): void => {

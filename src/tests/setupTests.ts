@@ -28,15 +28,8 @@ vi.mock('@zextras/carbonio-ui-preview');
 vi.mock('darkreader');
 vi.mock('react-router-dom');
 vi.mock('livekit-client');
-
-Object.defineProperty(window, 'Worker', {
-	value: vi.fn(function Worker() {
-		return {
-			onmessage: vi.fn(),
-			postMessage: vi.fn()
-		};
-	})
-});
+vi.mock('@livekit/track-processors');
+vi.mock('../network/media/backgroundAssets');
 
 Object.defineProperty(window, 'ResizeObserver', {
 	value: vi.fn(function ResizeObserverMock() {

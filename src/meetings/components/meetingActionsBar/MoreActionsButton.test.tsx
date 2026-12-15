@@ -22,11 +22,7 @@ import { routerContextSetup, setup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
 import { MemberBe, RoomBe } from '../../../types/network/models/roomBeTypes';
 import { UserBe } from '../../../types/network/models/userBeTypes';
-import {
-	MeetingAccordionType,
-	MeetingViewType,
-	STREAM_TYPE
-} from '../../../types/store/ActiveMeetingTypes';
+import { MeetingAccordionType, MeetingViewType } from '../../../types/store/ActiveMeetingTypes';
 import { MeetingParticipant } from '../../../types/store/MeetingTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
 import { RootStore } from '../../../types/store/StoreTypes';
@@ -114,7 +110,6 @@ const storeSetupGroupMeetingPip = (): { user: UserEvent; store: RootStore } => {
 	store.addRooms([room]);
 	store.addMeetings([meeting]);
 	store.meetingConnection(meeting.id);
-	store.setLocalStreams(STREAM_TYPE.VIDEO, new MediaStream());
 	store.setAttributes(createMockAttributesList());
 	store.setMediaTalkingUsers(meeting.id, [user2.id]);
 	const spyUseParams = vi.spyOn(ReactRouter, 'useParams');

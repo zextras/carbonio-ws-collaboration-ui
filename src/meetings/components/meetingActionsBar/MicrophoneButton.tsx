@@ -97,7 +97,7 @@ const MicrophoneButton = ({
 				if (audioStatus) {
 					mediaSession?.muteMicrophone();
 				} else {
-					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
+					await mediaSession?.unmuteMicrophone();
 				}
 			} catch (reason) {
 				console.error(reason);
@@ -105,7 +105,7 @@ const MicrophoneButton = ({
 				setButtonStatus(true);
 			}
 		},
-		[audioStatus, mediaSession, selectedAudioDeviceId]
+		[audioStatus, mediaSession]
 	);
 
 	const tooltipLabel = useMemo(() => {

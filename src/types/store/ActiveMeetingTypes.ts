@@ -20,16 +20,12 @@ export type ActiveMeetingSlice = {
 		}
 	) => void;
 	meetingDisconnection: (meetingId: string) => void;
-	setLocalStreams: (streamType: STREAM_TYPE, stream: MediaStream) => void;
-	removeLocalStreams: (streamType: STREAM_TYPE) => void;
 	setSelectedDeviceId: (streamType: STREAM_TYPE, deviceId: string) => void;
 	setMeetingSidebarStatus: (sidebarType: MeetingAccordionType, status: boolean) => void;
 	setMeetingChatVisibility: (visibilityStatus: MeetingChatVisibility) => void;
 	setMeetingViewSelected: (viewType: MeetingViewType) => void;
 	setIsCarouseVisible: (status: boolean) => void;
 	setPinnedTile: (tile: TileData | undefined) => void;
-	setBackgroundStream: (stream: MediaStream) => void;
-	removeBackgroundStream: () => void;
 	setBackgroundImage: (image: VirtualBackgroundType) => void;
 };
 
@@ -75,9 +71,6 @@ export enum MeetingChatVisibility {
 }
 
 export type LocalStreams = {
-	audio?: MediaStream;
-	video?: MediaStream;
-	screen?: MediaStream;
 	selectedAudioDeviceId?: string;
 	selectedVideoDeviceId?: string;
 };
@@ -98,7 +91,6 @@ export type PinnedTile = TileData & { previousViewType?: MeetingViewType };
 
 export type VirtualBackground = {
 	backgroundImage: VirtualBackgroundType;
-	updatedStream?: MediaStream;
 };
 
 export enum VirtualBackgroundType {

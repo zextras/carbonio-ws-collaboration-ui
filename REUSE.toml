@@ -9,3 +9,9 @@ path = [".idea/**", ".vscode/**", ".husky/**", ".nvmrc", "package.json", "pnpm-l
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2025 Zextras <https://www.zextras.com>"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "src/meetings/assets/models/selfie_segmenter.tflite"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Google LLC"
+SPDX-License-Identifier = "Apache-2.0"

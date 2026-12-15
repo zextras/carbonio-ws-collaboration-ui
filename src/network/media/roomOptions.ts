@@ -33,15 +33,30 @@ const tierHeights = (tiers: SimulcastTier[] | undefined): number[] => {
 	return heights.length > 0 ? heights : DEFAULT_TIER_HEIGHTS;
 };
 
-export const buildRoomOptions = (tiers: SimulcastTier[] | undefined): RoomOptions => {
+export type CaptureDevices = { audioDeviceId?: string; videoDeviceId?: string };
+
+export const buildRoomOptions = (
+	tiers: SimulcastTier[] | undefined,
+	devices: CaptureDevices = {}
+): RoomOptions => {
 	const heights = tierHeights(tiers);
 	const top = presetForHeight(heights[heights.length - 1]);
 	const lowerLayers = heights.slice(0, -1).map(presetForHeight);
 	return {
 		adaptiveStream: { pixelDensity: 'screen' },
 		dynacast: true,
-		stopLocalTrackOnUnpublish: false,
+		stopLocalTrackOnUnpublish: true,
 		disconnectOnPageLeave: true,
+		audioCaptureDefaults: {
+			echoCancellation: true,
+			noiseSuppression: true,
+			autoGainControl: true,
+			...(devices.audioDeviceId && { deviceId: devices.audioDeviceId })
+		},
+		videoCaptureDefaults: {
+			resolution: top.resolution,
+			...(devices.videoDeviceId && { deviceId: devices.videoDeviceId })
+		},
 		publishDefaults: {
 			videoCodec: 'vp8',
 			backupCodec: false,
