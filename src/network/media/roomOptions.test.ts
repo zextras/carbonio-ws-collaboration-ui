@@ -31,6 +31,10 @@ describe('LiveKit room options', () => {
 		expect(options.disconnectOnPageLeave).toBe(true);
 	});
 
+	test('uses one peer connection per direction so the server offers the subscriber connection', () => {
+		expect(buildRoomOptions(undefined).singlePeerConnection).toBe(false);
+	});
+
 	test('captures the microphone with the browser audio processing on', () => {
 		expect(buildRoomOptions(undefined).audioCaptureDefaults).toStrictEqual({
 			echoCancellation: true,

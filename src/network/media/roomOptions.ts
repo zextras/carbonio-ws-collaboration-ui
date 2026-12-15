@@ -47,6 +47,7 @@ export const buildRoomOptions = (
 		dynacast: true,
 		stopLocalTrackOnUnpublish: true,
 		disconnectOnPageLeave: true,
+		singlePeerConnection: false,
 		audioCaptureDefaults: {
 			echoCancellation: true,
 			noiseSuppression: true,
