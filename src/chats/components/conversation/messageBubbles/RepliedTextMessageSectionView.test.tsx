@@ -49,7 +49,7 @@ describe('Quoted attachment older than the visibility floor', () => {
 		});
 	});
 
-	test('On 2.0.0 the quote shows the name and the icon only, without thumbnail, preview or download', () => {
+	test('On 2.0.0 the quote shows the thumbnail and the preview action like on 1.x', () => {
 		useStore.getState().setApiVersion('2.0.0');
 		useStore.getState().clearConversation(room.id, '2026-06-01T00:00:00.000Z');
 		const spyThumbnail = vi.spyOn(attachmentUtils, 'getAttachmentThumbnailURL');
@@ -57,9 +57,8 @@ describe('Quoted attachment older than the visibility floor', () => {
 		setup(<RepliedTextMessageSectionView repliedMessageRef={quoted} isMyMessage={false} />);
 
 		expect(screen.getByText(attachment.name)).toBeVisible();
-		expect(screen.queryByTestId(EYE_ICON)).not.toBeInTheDocument();
-		expect(screen.queryByTestId('icon: DownloadOutline')).not.toBeInTheDocument();
-		expect(spyThumbnail).not.toHaveBeenCalled();
+		expect(screen.getByTestId(EYE_ICON)).toBeInTheDocument();
+		expect(spyThumbnail).toHaveBeenCalledWith(attachment.id, attachment.mimeType);
 	});
 
 	test('On 2.0.0 the quote keeps the preview when the quoted message is newer than the floor', () => {

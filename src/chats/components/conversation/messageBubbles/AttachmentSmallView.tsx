@@ -61,14 +61,8 @@ type AttachmentSmallViewProps = {
 	attachment: AttachmentMessageType;
 	roomId: string;
 	messageDate: number;
-	belowVisibilityFloor?: boolean;
 };
-const AttachmentSmallView: FC<AttachmentSmallViewProps> = ({
-	attachment,
-	roomId,
-	messageDate,
-	belowVisibilityFloor = false
-}) => {
+const AttachmentSmallView: FC<AttachmentSmallViewProps> = ({ attachment, roomId, messageDate }) => {
 	const [t] = useTranslation();
 	const previewActionLabel = t('action.preview', 'Preview');
 	const downloadActionLabel = t('action.download', 'Download');
@@ -79,11 +73,8 @@ const AttachmentSmallView: FC<AttachmentSmallViewProps> = ({
 	}, [attachment, messageDate, openFromChat, roomId]);
 
 	const previewURL = useMemo(
-		() =>
-			belowVisibilityFloor
-				? undefined
-				: getAttachmentThumbnailURL(attachment.id, attachment.mimeType),
-		[attachment, belowVisibilityFloor]
+		() => getAttachmentThumbnailURL(attachment.id, attachment.mimeType),
+		[attachment]
 	);
 
 	const previewSupported = useMemo(() => isPreviewSupported(attachment.mimeType), [attachment]);
@@ -95,23 +86,21 @@ const AttachmentSmallView: FC<AttachmentSmallViewProps> = ({
 
 	return (
 		<CustomPadding right="small" data-testid="hover-container">
-			{!belowVisibilityFloor && (
-				<HoverContainer
-					height="3rem"
-					width="3rem"
-					mainAlignment="center"
-					crossAlignment="center"
-					$isGenericFile={!previewSupported}
-				>
-					<Tooltip label={previewSupported ? previewActionLabel : downloadActionLabel}>
-						{previewSupported ? (
-							<CustomButton type="ghost" icon="EyeOutline" color="gray6" onClick={onPreviewClick} />
-						) : (
-							<CustomButton type="ghost" color="gray6" icon="DownloadOutline" onClick={download} />
-						)}
-					</Tooltip>
-				</HoverContainer>
-			)}
+			<HoverContainer
+				height="3rem"
+				width="3rem"
+				mainAlignment="center"
+				crossAlignment="center"
+				$isGenericFile={!previewSupported}
+			>
+				<Tooltip label={previewSupported ? previewActionLabel : downloadActionLabel}>
+					{previewSupported ? (
+						<CustomButton type="ghost" icon="EyeOutline" color="gray6" onClick={onPreviewClick} />
+					) : (
+						<CustomButton type="ghost" color="gray6" icon="DownloadOutline" onClick={download} />
+					)}
+				</Tooltip>
+			</HoverContainer>
 			<CustomAvatar
 				size="large"
 				icon={`${getPinAttachmentIcon(attachment.mimeType)}Outline`}
