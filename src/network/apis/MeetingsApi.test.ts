@@ -30,6 +30,7 @@ import {
 	stopMeeting,
 	stopRecording
 } from './MeetingsApi';
+import { getMediaSession } from '../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../store/Store';
 import { getMockRoom } from '../../tests/createLiveKitMock';
 import {
@@ -149,7 +150,7 @@ describe('Meetings API', () => {
 			RequestType.GET
 		);
 		await vi.waitFor(() =>
-			expect(getMockRoom(store.activeMeeting?.mediaSession).connect).toHaveBeenCalledWith(
+			expect(getMockRoom(getMediaSession(store)).connect).toHaveBeenCalledWith(
 				expect.stringMatching(/^wss:\/\/.*\/services\/videoserver$/),
 				mediaConnection.token,
 				{ rtcConfig: { iceServers: [] } }
@@ -350,7 +351,7 @@ describe('Meetings API', () => {
 
 	test('leaveMeeting closes the LiveKit room before posting the leave', async () => {
 		useStore.getState().meetingConnection(meetingMock.id);
-		const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+		const room = getMockRoom(getMediaSession(useStore.getState()));
 		let roomDisconnected = noop;
 		room.disconnect.mockImplementationOnce(
 			() =>
@@ -375,7 +376,7 @@ describe('Meetings API', () => {
 
 	test('leaveMeetingOnPageLeave starts the LiveKit room close and the leave without waiting for the room', async () => {
 		useStore.getState().meetingConnection(meetingMock.id);
-		const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+		const room = getMockRoom(getMediaSession(useStore.getState()));
 		room.disconnect.mockImplementationOnce(() => new Promise<void>(noop));
 
 		const leaving = leaveMeetingOnPageLeave(meetingMock.id);

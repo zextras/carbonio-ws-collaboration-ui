@@ -45,8 +45,12 @@ describe('Meeting media selectors', () => {
 	test('getMediaTrack returns the track of the requested meeting only', () => {
 		const track = createMockRemoteTrack(Track.Source.Camera);
 		useStore.getState().setMediaTrack(meetingId, remoteUserId, STREAM_TYPE.VIDEO, track, false);
-		expect(getMediaTrack(useStore.getState(), meetingId, remoteUserId, STREAM_TYPE.VIDEO)).toEqual({
-			track,
+		expect(
+			getMediaTrack(useStore.getState(), meetingId, remoteUserId, STREAM_TYPE.VIDEO)
+		).toStrictEqual({
+			kind: track.kind,
+			source: track.source,
+			sid: track.sid,
 			muted: false
 		});
 		expect(

@@ -10,7 +10,7 @@ import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import {
 	ConnectionQualityLevel,
 	MediaConnectionState,
-	MediaTrack,
+	MediaTrackState,
 	ParticipantCallState
 } from '../../types/store/MeetingMediaTypes';
 import { RootStore } from '../../types/store/StoreTypes';
@@ -34,7 +34,7 @@ export const getMediaTrack = (
 	meetingId: string | undefined,
 	userId: string | undefined,
 	type: STREAM_TYPE
-): MediaTrack | undefined => {
+): MediaTrackState | undefined => {
 	if (!meetingId || !userId || store.meetingMedia?.meetingId !== meetingId) return undefined;
 	return store.meetingMedia.tracks[mediaTrackKey(userId, type)];
 };

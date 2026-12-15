@@ -12,10 +12,10 @@ import { Container, Shimmer } from '@zextras/carbonio-design-system';
 import TileAvatarComponent from './TileAvatarComponent';
 import TileHoverContainer, { HoverContainer } from './TileHoverContainer';
 import TileUserInfo from './TileUserInfo';
+import { useMediaTrack } from '../../../hooks/useMediaTrack';
 import useMuteForAll from '../../../hooks/useMuteForAll';
 import usePinnedTile from '../../../hooks/usePinnedTile';
 import {
-	getMediaTrack,
 	getParticipantAudioStatus,
 	getParticipantVideoStatus,
 	getUserHasHandRaised,
@@ -90,8 +90,10 @@ const Tile: React.FC<TileProps> = ({ userId, meetingId, isScreenShare, modalProp
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, userId));
 	const userIsTalking = useStore((store) => getUserIsTalking(store, userId ?? ''));
 	const userHasHandRaised = useStore((store) => getUserHasHandRaised(store, userId ?? ''));
-	const mediaTrack = useStore((store) =>
-		getMediaTrack(store, meetingId, userId, isScreenShare ? STREAM_TYPE.SCREEN : STREAM_TYPE.VIDEO)
+	const mediaTrack = useMediaTrack(
+		meetingId,
+		userId,
+		isScreenShare ? STREAM_TYPE.SCREEN : STREAM_TYPE.VIDEO
 	);
 
 	const [isHoovering, setIsHoovering] = useState<boolean>(false);

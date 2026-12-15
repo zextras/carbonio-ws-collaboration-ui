@@ -12,6 +12,7 @@ import useVirtualBackground from '../../../hooks/useVirtualBackground';
 import {
 	getBackgroundImage,
 	getLocalStreamVideo,
+	getMediaSession,
 	getUpdatedStream
 } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
@@ -41,7 +42,7 @@ const VideoEl = styled.video`
 const VirtualBackground = ({ meetingId }: VirtualBackgroundProps): ReactElement => {
 	const canvasRefs = useRef<HTMLCanvasElement | null>(null);
 	const setBackgroundStream = useStore((store) => store.setBackgroundStream);
-	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
+	const mediaSession = useStore(getMediaSession);
 	const updatedStream = useStore(getUpdatedStream);
 	const removeBackgroundStream = useStore((store) => store.removeBackgroundStream);
 	const myVideoStream = useStore(getLocalStreamVideo);

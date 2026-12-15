@@ -15,6 +15,7 @@ import {
 	STREAM_TYPE,
 	VirtualBackgroundType
 } from '../../types/store/ActiveMeetingTypes';
+import { getMediaSession } from '../selectors/ActiveMeetingSelectors';
 import {
 	getHandRaisedList,
 	getUserHandRank,
@@ -41,7 +42,7 @@ describe('Active Meeting Slice', () => {
 	describe('Media session', () => {
 		test('meetingConnection creates the media session and its media state', () => {
 			useStore.getState().meetingConnection(meetingId);
-			const session = useStore.getState().activeMeeting?.mediaSession;
+			const session = getMediaSession(useStore.getState());
 			expect(session).toBeInstanceOf(MeetingMediaSession);
 			expect(session?.meetingId).toBe(meetingId);
 			expect(useStore.getState().meetingMedia?.meetingId).toBe(meetingId);
@@ -50,7 +51,7 @@ describe('Active Meeting Slice', () => {
 
 		test('meetingDisconnection disposes the media session and clears its media state', () => {
 			useStore.getState().meetingConnection(meetingId);
-			const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+			const room = getMockRoom(getMediaSession(useStore.getState()));
 			room.state = ConnectionState.Connected;
 			useStore.getState().meetingDisconnection(meetingId);
 			expect(room.disconnect).toHaveBeenCalledWith(true);
@@ -59,7 +60,7 @@ describe('Active Meeting Slice', () => {
 
 		test('meetingDisconnection of another meeting keeps the active session', () => {
 			useStore.getState().meetingConnection(meetingId);
-			const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+			const room = getMockRoom(getMediaSession(useStore.getState()));
 			useStore.getState().meetingDisconnection('otherMeetingId');
 			expect(room.disconnect).not.toHaveBeenCalled();
 			expect(useStore.getState().activeMeeting?.meetingId).toBe(meetingId);
@@ -76,11 +77,11 @@ describe('Active Meeting Slice', () => {
 
 		test('meetingConnection replaces and disposes a previous session', () => {
 			useStore.getState().meetingConnection('otherMeetingId');
-			const previous = useStore.getState().activeMeeting?.mediaSession;
+			const previous = getMediaSession(useStore.getState());
 			const disposeSpy = vi.spyOn(previous!, 'dispose');
 			useStore.getState().meetingConnection(meetingId);
 			expect(disposeSpy).toHaveBeenCalled();
-			expect(useStore.getState().activeMeeting?.mediaSession).not.toBe(previous);
+			expect(getMediaSession(useStore.getState())).not.toBe(previous);
 			expect(useStore.getState().meetingMedia?.meetingId).toBe(meetingId);
 		});
 	});

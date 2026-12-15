@@ -11,6 +11,7 @@ import { Track } from 'livekit-client';
 import CameraButton from './CameraButton';
 import * as api from '../../../network/apis/MeetingsApi';
 import * as TurnCredentials from '../../../network/media/TurnCredentials';
+import { getMediaSession } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
 import {
 	createMockMediaStream,
@@ -59,7 +60,7 @@ const connectMediaSession = async (): Promise<MockLiveKitRoom> => {
 		token: 'media-token'
 	});
 	vi.spyOn(TurnCredentials, 'fetchTurnIceServers').mockResolvedValue([]);
-	const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+	const mediaSession = getMediaSession(useStore.getState());
 	mediaSession?.connect();
 	const room = getMockRoom(mediaSession);
 	await waitFor(() => expect(room.connect).toHaveBeenCalled());
@@ -152,7 +153,7 @@ describe('Camera button', () => {
 		activeMeetingSetup(false);
 		let resolveStartVideo: () => void = () => undefined;
 		const startVideo = vi
-			.spyOn(useStore.getState().activeMeeting!.mediaSession, 'startVideo')
+			.spyOn(getMediaSession(useStore.getState())!, 'startVideo')
 			.mockImplementation(
 				() =>
 					new Promise<void>((resolve) => {
@@ -179,7 +180,7 @@ describe('Camera button', () => {
 		activeMeetingSetup(false);
 		useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, 'cameraId');
 		const startVideo = vi
-			.spyOn(useStore.getState().activeMeeting!.mediaSession, 'startVideo')
+			.spyOn(getMediaSession(useStore.getState())!, 'startVideo')
 			.mockResolvedValue();
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
@@ -193,7 +194,7 @@ describe('Camera button', () => {
 	test('Camera button is re-enabled when startVideo is rejected', async () => {
 		activeMeetingSetup(false);
 		const startVideo = vi
-			.spyOn(useStore.getState().activeMeeting!.mediaSession, 'startVideo')
+			.spyOn(getMediaSession(useStore.getState())!, 'startVideo')
 			.mockRejectedValue(controlledError);
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
@@ -242,7 +243,7 @@ describe('Camera button', () => {
 
 	test('Camera button is re-enabled when stopVideo fails', async () => {
 		activeMeetingSetup(true);
-		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const mediaSession = getMediaSession(useStore.getState());
 		vi.spyOn(mediaSession!, 'stopVideo').mockRejectedValue(controlledError);
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });

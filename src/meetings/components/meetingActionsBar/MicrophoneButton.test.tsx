@@ -11,6 +11,7 @@ import { Track } from 'livekit-client';
 import MicrophoneButton from './MicrophoneButton';
 import * as api from '../../../network/apis/MeetingsApi';
 import * as TurnCredentials from '../../../network/media/TurnCredentials';
+import { getMediaSession } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
 import {
 	getMockRoom,
@@ -57,7 +58,7 @@ const connectMediaSession = async (): Promise<MockLiveKitRoom> => {
 		token: 'media-token'
 	});
 	vi.spyOn(TurnCredentials, 'fetchTurnIceServers').mockResolvedValue([]);
-	const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+	const mediaSession = getMediaSession(useStore.getState());
 	mediaSession?.connect();
 	const room = getMockRoom(mediaSession);
 	await waitFor(() => expect(room.connect).toHaveBeenCalled());
@@ -147,7 +148,7 @@ describe('Microphone button', () => {
 	test('Microphone button is disabled while enabling audio and re-enabled when the session call completes', async () => {
 		activeMeetingSetup(false);
 		let resolveUnmute: () => void = () => undefined;
-		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const mediaSession = getMediaSession(useStore.getState());
 		const unmuteMicrophone = vi.spyOn(mediaSession!, 'unmuteMicrophone').mockImplementation(
 			() =>
 				new Promise<void>((resolve) => {
@@ -173,7 +174,7 @@ describe('Microphone button', () => {
 	test('Microphone button unmutes the selected microphone and does not call the REST API', async () => {
 		activeMeetingSetup(false);
 		useStore.getState().setSelectedDeviceId(STREAM_TYPE.AUDIO, 'micId');
-		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const mediaSession = getMediaSession(useStore.getState());
 		const unmuteMicrophone = vi.spyOn(mediaSession!, 'unmuteMicrophone').mockResolvedValue();
 		const fetchSpy = vi.spyOn(global, 'fetch');
 
@@ -188,7 +189,7 @@ describe('Microphone button', () => {
 
 	test('Microphone button mutes the microphone through the session when audio is on', async () => {
 		activeMeetingSetup(true);
-		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const mediaSession = getMediaSession(useStore.getState());
 		const muteMicrophone = vi.spyOn(mediaSession!, 'muteMicrophone').mockImplementation(() => {});
 
 		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
@@ -202,7 +203,7 @@ describe('Microphone button', () => {
 
 	test('Microphone button is re-enabled when unmuteMicrophone is rejected', async () => {
 		activeMeetingSetup(false);
-		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const mediaSession = getMediaSession(useStore.getState());
 		const unmuteMicrophone = vi
 			.spyOn(mediaSession!, 'unmuteMicrophone')
 			.mockRejectedValue(controlledError);
@@ -218,7 +219,7 @@ describe('Microphone button', () => {
 
 	test('Microphone button is re-enabled and the audio flag stays off when the microphone cannot be published', async () => {
 		activeMeetingSetup(false);
-		const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+		const room = getMockRoom(getMediaSession(useStore.getState()));
 		room.localParticipant.publishTrack.mockRejectedValue(controlledError);
 		await connectMediaSession();
 		await waitFor(() => expect(room.localParticipant.publishTrack).toHaveBeenCalledTimes(1));

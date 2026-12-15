@@ -20,13 +20,14 @@ import {
 } from '../../types/store/SessionTypes';
 import { RootStore } from '../../types/store/StoreTypes';
 import { UserType } from '../../types/store/UserTypes';
+import { removeRegisteredMediaSession } from '../LiveObjectRegistry';
 
 export const useSessionStoreSlice: StateCreator<
 	RootStore,
 	[['zustand/devtools', never]],
 	[],
 	SessionStoreSlice
-> = (set) => ({
+> = (set, get) => ({
 	session: {
 		_persistedAt: Date.now()
 	},
@@ -175,6 +176,8 @@ export const useSessionStoreSlice: StateCreator<
 		);
 	},
 	reset: (): void => {
+		const mediaSessionId = get().activeMeeting?.mediaSessionId;
+		if (mediaSessionId) removeRegisteredMediaSession(mediaSessionId);
 		set(
 			produce((draft: RootStore) => {
 				draft.session = {

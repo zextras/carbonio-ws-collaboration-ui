@@ -11,6 +11,7 @@ import { noop, sum } from 'lodash';
 import { EventName, sendCustomEvent } from './useEventListener';
 import useGeneralMeetingControls from './useGeneralMeetingControls';
 import { PAGE_INFO_TYPE } from '../meetings/contexts/routerContext';
+import { getMediaSession } from '../store/selectors/ActiveMeetingSelectors';
 import useStore from '../store/Store';
 import { createMockMeeting, createMockParticipants, createMockRoom } from '../tests/createMock';
 import { ProvidersWrapper } from '../tests/test-utils';
@@ -38,7 +39,7 @@ const connectMediaSession = async (): Promise<MockLiveKitRoom> => {
 		token: 'media-token'
 	});
 	vi.spyOn(TurnCredentials, 'fetchTurnIceServers').mockResolvedValue([]);
-	const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+	const mediaSession = getMediaSession(useStore.getState());
 	mediaSession?.connect();
 	await vi.waitFor(() =>
 		expect(useStore.getState().meetingMedia?.connectionState).toBe(MediaConnectionState.CONNECTED)
@@ -93,7 +94,7 @@ describe('useGeneralMeetingControl hook', () => {
 		const spyOnGetMeetingByMeetingId = vi
 			.spyOn(api, 'getMeetingByMeetingId')
 			.mockImplementation(refresh);
-		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const mediaSession = getMediaSession(useStore.getState());
 		renderHook(() => useGeneralMeetingControls(meeting.id), {
 			wrapper: ProvidersWrapper
 		});
@@ -109,7 +110,7 @@ describe('useGeneralMeetingControl hook', () => {
 			screen.getByText('Connection re-established, meeting can continue without interruption.')
 		).toBeInTheDocument();
 		expect(mockGoToInfoPage).not.toHaveBeenCalled();
-		expect(useStore.getState().activeMeeting?.mediaSession).toBe(mediaSession);
+		expect(getMediaSession(useStore.getState())).toBe(mediaSession);
 	});
 
 	test.each([
@@ -141,7 +142,7 @@ describe('useGeneralMeetingControl hook', () => {
 	);
 
 	test('Closing the page closes the LiveKit room first and posts the leave without waiting for it', async () => {
-		const room = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+		const room = getMockRoom(getMediaSession(useStore.getState()));
 		room.disconnect.mockImplementationOnce(() => new Promise<void>(noop));
 		const fetchMock = vi.mocked(fetch);
 		renderHook(() => useGeneralMeetingControls(meeting.id), {

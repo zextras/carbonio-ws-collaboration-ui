@@ -25,6 +25,7 @@ import MeetingMediaSession, {
 import { REMOTE_AUDIO_CONTAINER_ID } from './RemoteAudioPlayer';
 import * as TurnCredentials from './TurnCredentials';
 import { EventName } from '../../hooks/useEventListener';
+import { getRegisteredTrack } from '../../store/LiveObjectRegistry';
 import useStore from '../../store/Store';
 import {
 	createMockLocalParticipant,
@@ -61,7 +62,7 @@ const media = (): ReturnType<typeof useStore.getState>['meetingMedia'] =>
 	useStore.getState().meetingMedia;
 
 const localTrack = (type: STREAM_TYPE): MockLocalTrack | undefined =>
-	media()?.tracks[`${myUserId}-${type}`]?.track as MockLocalTrack | undefined;
+	getRegisteredTrack(meetingId, `${myUserId}-${type}`) as MockLocalTrack | undefined;
 
 let session: MeetingMediaSession | undefined;
 let room: MockLiveKitRoom;
@@ -668,9 +669,12 @@ describe('MeetingMediaSession', () => {
 				participant
 			);
 			expect(media()?.tracks[`${remoteUserId}-${STREAM_TYPE.VIDEO}`]).toStrictEqual({
-				track: camera,
+				kind: camera.kind,
+				source: camera.source,
+				sid: camera.sid,
 				muted: true
 			});
+			expect(getRegisteredTrack(meetingId, `${remoteUserId}-${STREAM_TYPE.VIDEO}`)).toBe(camera);
 			room.emit(RoomEvent.TrackUnmuted, createMockPublication(Track.Source.Camera), participant);
 			expect(media()?.tracks[`${remoteUserId}-${STREAM_TYPE.VIDEO}`].muted).toBe(false);
 			room.emit(

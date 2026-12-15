@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import MeetingMediaSession from '../../network/media/MeetingMediaSession';
-
 export type ActiveMeetingSlice = {
 	activeMeeting: ActiveMeeting | undefined;
 	meetingConnection: (
@@ -35,7 +33,7 @@ export type ActiveMeetingSlice = {
 
 export type ActiveMeeting = {
 	meetingId: string;
-	mediaSession: MeetingMediaSession;
+	mediaSessionId: string;
 	localStreams: LocalStreams;
 	sidebarStatus: SidebarStatus;
 	chatVisibility: MeetingChatVisibility;

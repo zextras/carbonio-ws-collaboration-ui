@@ -10,6 +10,7 @@ import { act, screen } from '@testing-library/react';
 import { noop } from 'lodash';
 
 import MeetingSkeletonMobile from './MeetingSkeletonMobile';
+import { getMediaSession } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
 import { getMockRoom } from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
@@ -72,7 +73,7 @@ describe('MeetingSkeletonMobile test', () => {
 		store.addRooms([room]);
 		store.addMeetings([meeting]);
 		store.meetingConnection(meeting.id);
-		const liveKitRoom = getMockRoom(useStore.getState().activeMeeting?.mediaSession);
+		const liveKitRoom = getMockRoom(getMediaSession(useStore.getState()));
 		liveKitRoom.disconnect.mockImplementationOnce(() => new Promise<void>(noop));
 		const fetchMock = vi.mocked(fetch);
 		routerContextSetup(

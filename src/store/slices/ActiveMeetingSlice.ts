@@ -19,6 +19,19 @@ import {
 	VirtualBackgroundType
 } from '../../types/store/ActiveMeetingTypes';
 import { RootStore } from '../../types/store/StoreTypes';
+import {
+	getRegisteredMediaSession,
+	removeRegisteredMediaSession,
+	setRegisteredMediaSession
+} from '../LiveObjectRegistry';
+
+let mediaSessionCounter = 0;
+
+const disposeMediaSession = (id: string | undefined): void => {
+	if (!id) return;
+	getRegisteredMediaSession(id)?.dispose();
+	removeRegisteredMediaSession(id);
+};
 
 export const useActiveMeetingSlice: StateCreator<
 	RootStore,
@@ -38,13 +51,18 @@ export const useActiveMeetingSlice: StateCreator<
 			deviceId?: string;
 		}
 	): void => {
-		get().activeMeeting?.mediaSession.dispose();
-		const mediaSession = new MeetingMediaSession(meetingId, audioStream, videoStream);
+		disposeMediaSession(get().activeMeeting?.mediaSessionId);
+		mediaSessionCounter += 1;
+		const mediaSessionId = `${meetingId}-${mediaSessionCounter}`;
+		setRegisteredMediaSession(
+			mediaSessionId,
+			new MeetingMediaSession(meetingId, audioStream, videoStream)
+		);
 		set(
 			produce((draft: RootStore) => {
 				draft.activeMeeting = {
 					meetingId,
-					mediaSession,
+					mediaSessionId,
 					localStreams: {
 						selectedAudioDeviceId: audioStream?.deviceId,
 						selectedVideoDeviceId: videoStream?.deviceId
@@ -73,7 +91,7 @@ export const useActiveMeetingSlice: StateCreator<
 	meetingDisconnection: (meetingId: string): void => {
 		const { activeMeeting } = get();
 		if (!activeMeeting || activeMeeting.meetingId !== meetingId) return;
-		activeMeeting.mediaSession.dispose();
+		disposeMediaSession(activeMeeting.mediaSessionId);
 		set(
 			produce((draft: RootStore) => {
 				draft.activeMeeting = undefined;

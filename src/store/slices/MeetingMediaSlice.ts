@@ -18,11 +18,20 @@ import {
 	ParticipantCallState
 } from '../../types/store/MeetingMediaTypes';
 import { RootStore } from '../../types/store/StoreTypes';
+import {
+	clearRegisteredTracks,
+	removeRegisteredTrack,
+	retainRegisteredTracks,
+	setRegisteredTrack
+} from '../LiveObjectRegistry';
 
 export const mediaTrackKey = (userId: string, type: STREAM_TYPE): string => `${userId}-${type}`;
 
 const currentMedia = (draft: RootStore, meetingId: string): MeetingMedia | undefined =>
 	draft.meetingMedia?.meetingId === meetingId ? draft.meetingMedia : undefined;
+
+const isCurrentMeeting = (store: RootStore, meetingId: string): boolean =>
+	store.meetingMedia?.meetingId === meetingId;
 
 const updateRaisedHands = (media: MeetingMedia): void => {
 	const raised = keys(media.participants).filter((id) => media.participants[id].handRaisedAt);
@@ -35,9 +44,10 @@ export const useMeetingMediaSlice: StateCreator<
 	[['zustand/devtools', never]],
 	[],
 	MeetingMediaSlice
-> = (set) => ({
+> = (set, get) => ({
 	meetingMedia: undefined,
 	initMeetingMedia: (meetingId: string): void => {
+		clearRegisteredTracks();
 		set(
 			produce((draft: RootStore) => {
 				draft.meetingMedia = {
@@ -56,6 +66,7 @@ export const useMeetingMediaSlice: StateCreator<
 		);
 	},
 	clearMeetingMedia: (meetingId: string): void => {
+		if (isCurrentMeeting(get(), meetingId)) clearRegisteredTracks(meetingId);
 		set(
 			produce((draft: RootStore) => {
 				if (currentMedia(draft, meetingId)) draft.meetingMedia = undefined;
@@ -81,16 +92,29 @@ export const useMeetingMediaSlice: StateCreator<
 		track: Track,
 		muted: boolean
 	): void => {
+		if (isCurrentMeeting(get(), meetingId)) {
+			setRegisteredTrack(meetingId, mediaTrackKey(userId, type), track);
+		}
 		set(
 			produce((draft: RootStore) => {
 				const media = currentMedia(draft, meetingId);
-				if (media) media.tracks[mediaTrackKey(userId, type)] = { track, muted };
+				if (media) {
+					media.tracks[mediaTrackKey(userId, type)] = {
+						kind: track.kind,
+						source: track.source,
+						sid: track.sid,
+						muted
+					};
+				}
 			}),
 			false,
 			'MEDIA/SET_TRACK'
 		);
 	},
 	removeMediaTrack: (meetingId: string, userId: string, type: STREAM_TYPE): void => {
+		if (isCurrentMeeting(get(), meetingId)) {
+			removeRegisteredTrack(meetingId, mediaTrackKey(userId, type));
+		}
 		set(
 			produce((draft: RootStore) => {
 				const media = currentMedia(draft, meetingId);
@@ -166,6 +190,11 @@ export const useMeetingMediaSlice: StateCreator<
 		);
 	},
 	removeMediaParticipant: (meetingId: string, userId: string): void => {
+		if (isCurrentMeeting(get(), meetingId)) {
+			forEach(Object.values(STREAM_TYPE), (type) =>
+				removeRegisteredTrack(meetingId, mediaTrackKey(userId, type))
+			);
+		}
 		set(
 			produce((draft: RootStore) => {
 				const media = currentMedia(draft, meetingId);
@@ -183,6 +212,12 @@ export const useMeetingMediaSlice: StateCreator<
 		);
 	},
 	clearRemoteMedia: (meetingId: string, localUserId: string | undefined): void => {
+		if (isCurrentMeeting(get(), meetingId)) {
+			retainRegisteredTracks(
+				meetingId,
+				Object.values(STREAM_TYPE).map((type) => mediaTrackKey(localUserId ?? '', type))
+			);
+		}
 		set(
 			produce((draft: RootStore) => {
 				const media = currentMedia(draft, meetingId);

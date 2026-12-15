@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import useMediaDevices from '../../../hooks/useMediaDevices';
 import useTilesOrder from '../../../hooks/useTilesOrder';
 import {
+	getMediaSession,
 	getSelectedAudioDeviceId,
 	getSelectedVideoDeviceId
 } from '../../../store/selectors/ActiveMeetingSelectors';
@@ -55,7 +56,7 @@ const PictureInPictureView = (): ReactElement => {
 	const myUserId = useStore(getUserId);
 	const meeting = useStore((store) => getMeeting(store, meetingId!));
 	const whoIsSpeaking = useStore(getNameOfFirstTalkingUser);
-	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
+	const mediaSession = useStore(getMediaSession);
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
 	const selectedVideoDeviceId = useStore(getSelectedVideoDeviceId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));

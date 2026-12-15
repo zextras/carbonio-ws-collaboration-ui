@@ -9,6 +9,7 @@ import { ConnectionQuality, Track } from 'livekit-client';
 import { createMockRemoteTrack } from '../../tests/createLiveKitMock';
 import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import { MediaConnectionState } from '../../types/store/MeetingMediaTypes';
+import { getRegisteredTrack } from '../LiveObjectRegistry';
 import useStore from '../Store';
 
 const meetingId = 'meetingId';
@@ -72,7 +73,9 @@ describe('Meeting media slice', () => {
 			const track = createMockRemoteTrack(Track.Source.Camera);
 			useStore.getState().setMediaTrack(meetingId, remoteUserId, STREAM_TYPE.VIDEO, track, true);
 			expect(media()?.tracks[`${remoteUserId}-${STREAM_TYPE.VIDEO}`]).toStrictEqual({
-				track,
+				kind: track.kind,
+				source: track.source,
+				sid: track.sid,
 				muted: true
 			});
 		});
@@ -80,7 +83,7 @@ describe('Meeting media slice', () => {
 		test('the stored track is the LiveKit instance itself', () => {
 			const track = createMockRemoteTrack(Track.Source.Camera);
 			useStore.getState().setMediaTrack(meetingId, remoteUserId, STREAM_TYPE.VIDEO, track, false);
-			expect(media()?.tracks[`${remoteUserId}-${STREAM_TYPE.VIDEO}`].track).toBe(track);
+			expect(getRegisteredTrack(meetingId, `${remoteUserId}-${STREAM_TYPE.VIDEO}`)).toBe(track);
 		});
 
 		test('setMediaTrackMuted updates an existing track only', () => {

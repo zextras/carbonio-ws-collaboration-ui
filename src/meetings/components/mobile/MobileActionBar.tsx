@@ -17,6 +17,7 @@ import { Button, Container } from '@zextras/carbonio-design-system';
 
 import useRouting from '../../../hooks/useRouting';
 import { leaveMeeting } from '../../../network';
+import { getMediaSession } from '../../../store/selectors/ActiveMeetingSelectors';
 import {
 	getParticipantAudioStatus,
 	getParticipantVideoStatus
@@ -39,7 +40,7 @@ const MobileActionBar = ({ meetingId, view, setView }: MobileActionBarProps): Re
 	const myUserId = useStore(getUserId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
-	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
+	const mediaSession = useStore(getMediaSession);
 
 	const [audioButtonStatus, setAudioButtonStatus] = useState<boolean>(true);
 	const [videoButtonStatus, setVideoButtonStatus] = useState<boolean>(true);

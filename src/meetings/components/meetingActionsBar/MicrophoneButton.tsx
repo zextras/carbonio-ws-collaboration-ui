@@ -21,7 +21,10 @@ import { useTranslation } from 'react-i18next';
 
 import { MultiActionButton } from './MultiActionButton';
 import useMediaDevices from '../../../hooks/useMediaDevices';
-import { getSelectedAudioDeviceId } from '../../../store/selectors/ActiveMeetingSelectors';
+import {
+	getMediaSession,
+	getSelectedAudioDeviceId
+} from '../../../store/selectors/ActiveMeetingSelectors';
 import {
 	getIsMediaConnected,
 	getParticipantAudioStatus
@@ -59,7 +62,7 @@ const MicrophoneButton = ({
 	const myUserId = useStore(getUserId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
 	const selectedAudioDeviceId = useStore(getSelectedAudioDeviceId);
-	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
+	const mediaSession = useStore(getMediaSession);
 	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const { permission, deviceList, noDevices } = useMediaDevices('audio');

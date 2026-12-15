@@ -7,6 +7,7 @@
 import { act, cleanup } from '@testing-library/react';
 import { StateCreator, StoreApi, UseBoundStore, create as actualCreate } from 'zustand';
 
+import { clearLiveObjectRegistry } from '../src/store/LiveObjectRegistry';
 import useStore from '../src/store/Store';
 import { RootStore } from '../src/types/store/StoreTypes';
 import { xmppClient } from "../src/network/xmpp/XMPPClient";
@@ -27,6 +28,7 @@ export const create =
 	};
 
 beforeEach(() => {
+	clearLiveObjectRegistry();
 	act(() => {
 		storeResetFns.forEach((resetFn) => resetFn());
 	});

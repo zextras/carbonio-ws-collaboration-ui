@@ -9,6 +9,8 @@ import { act, screen, waitFor } from '@testing-library/react';
 
 import MobileActionBar from './MobileActionBar';
 import * as api from '../../../network/apis/MeetingsApi';
+import { getRegisteredTrack } from '../../../store/LiveObjectRegistry';
+import { getMediaSession } from '../../../store/selectors/ActiveMeetingSelectors';
 import useStore from '../../../store/Store';
 import {
 	createMockMediaStream,
@@ -94,7 +96,7 @@ describe('MobileActionBar test', () => {
 		});
 		store.meetingConnection(mockMeeting.id);
 		setMockCallState(mockMeeting.id, 'userId', { audio: false });
-		const { mediaSession } = useStore.getState().activeMeeting!;
+		const mediaSession = getMediaSession(useStore.getState())!;
 		const unmuteMicrophone = vi.spyOn(mediaSession, 'unmuteMicrophone').mockResolvedValue();
 		const muteMicrophone = vi.spyOn(mediaSession, 'muteMicrophone').mockImplementation(() => {});
 
@@ -129,7 +131,7 @@ describe('MobileActionBar test', () => {
 		store.meetingConnection(mockMeeting.id);
 		setMockCallState(mockMeeting.id, 'userId', { audio: false });
 		const unmuteMicrophone = vi
-			.spyOn(useStore.getState().activeMeeting!.mediaSession, 'unmuteMicrophone')
+			.spyOn(getMediaSession(useStore.getState())!, 'unmuteMicrophone')
 			.mockRejectedValue(new Error('Controlled error'));
 
 		const { user } = routerContextSetup(
@@ -173,8 +175,7 @@ describe('MobileActionBar test', () => {
 
 		expect(spyOnGetFrontCameraStream).toHaveBeenCalled();
 		expect(
-			useStore.getState().meetingMedia?.tracks[`userId-${STREAM_TYPE.VIDEO}`]?.track
-				.mediaStreamTrack
+			getRegisteredTrack(mockMeeting.id, `userId-${STREAM_TYPE.VIDEO}`)?.mediaStreamTrack
 		).toBe(frontCamera.getVideoTracks()[0]);
 	});
 
@@ -190,7 +191,7 @@ describe('MobileActionBar test', () => {
 		store.meetingConnection(mockMeeting.id);
 		setMockCallState(mockMeeting.id, 'userId', { video: true });
 
-		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		const mediaSession = getMediaSession(useStore.getState());
 		const stopVideoSpy = vi.spyOn(mediaSession!, 'stopVideo').mockResolvedValue();
 
 		const { user } = routerContextSetup(

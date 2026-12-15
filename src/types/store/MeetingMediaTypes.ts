@@ -24,6 +24,13 @@ export enum MediaEndReason {
 
 export type ConnectionQualityLevel = 'good' | 'fair' | 'poor' | 'lost';
 
+export type MediaTrackState = {
+	kind: Track.Kind;
+	source: Track.Source;
+	sid?: string;
+	muted: boolean;
+};
+
 export type MediaTrack = {
 	track: Track;
 	muted: boolean;
@@ -40,7 +47,7 @@ export type ParticipantCallState = {
 export type MeetingMedia = {
 	meetingId: string;
 	connectionState: MediaConnectionState;
-	tracks: Record<string, MediaTrack>;
+	tracks: Record<string, MediaTrackState>;
 	participants: Record<string, ParticipantCallState>;
 	raisedHands: string[];
 	connectionQuality: Record<string, ConnectionQuality>;

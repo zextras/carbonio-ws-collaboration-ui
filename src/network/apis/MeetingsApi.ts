@@ -6,6 +6,7 @@
 import { find } from 'lodash';
 import { lte } from 'semver';
 
+import { getMediaSession } from '../../store/selectors/ActiveMeetingSelectors';
 import { getMeetingByRoomId } from '../../store/selectors/MeetingSelectors';
 import useStore from '../../store/Store';
 import {
@@ -71,7 +72,7 @@ export const joinMeeting = (
 						{ enabled: settings.audioStreamEnabled, deviceId: devicesId.audioDevice },
 						{ enabled: settings.videoStreamEnabled, deviceId: devicesId.videoDevice }
 					);
-				useStore.getState().activeMeeting?.mediaSession.connect();
+				getMediaSession(useStore.getState())?.connect();
 				return getMeetingByMeetingId(meetingId).then((meeting) => {
 					if (meeting.meetingType === MeetingType.SCHEDULED) {
 						const room = find(useStore.getState().rooms, (room) => room.meetingId === meetingId);
@@ -113,7 +114,7 @@ export const enterMeeting = (
 const closeMeetingMedia = (meetingId: string): Promise<void> => {
 	const { activeMeeting } = useStore.getState();
 	return activeMeeting && activeMeeting.meetingId === meetingId
-		? activeMeeting.mediaSession.close()
+		? (getMediaSession(useStore.getState())?.close() ?? Promise.resolve())
 		: Promise.resolve();
 };
 

@@ -8,6 +8,7 @@ import React, { ReactElement, useCallback, useContext, useMemo } from 'react';
 import { Button, Tooltip } from '@zextras/carbonio-design-system';
 import { useTranslation } from 'react-i18next';
 
+import { getMediaSession } from '../../../store/selectors/ActiveMeetingSelectors';
 import {
 	getIsMediaConnected,
 	getParticipantScreenStatus
@@ -30,7 +31,7 @@ const ScreenShareButton = (): ReactElement => {
 
 	const myUserId = useStore(getUserId);
 	const screenStatus = useStore((store) => getParticipantScreenStatus(store, meetingId, myUserId));
-	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
+	const mediaSession = useStore(getMediaSession);
 	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const toggleScreenStream = useCallback(() => {

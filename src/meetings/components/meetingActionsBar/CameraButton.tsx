@@ -20,7 +20,10 @@ import { useTranslation } from 'react-i18next';
 
 import { MultiActionButton } from './MultiActionButton';
 import useBrowserPermission from '../../../hooks/useMediaDevices';
-import { getSelectedVideoDeviceId } from '../../../store/selectors/ActiveMeetingSelectors';
+import {
+	getMediaSession,
+	getSelectedVideoDeviceId
+} from '../../../store/selectors/ActiveMeetingSelectors';
 import {
 	getIsMediaConnected,
 	getParticipantVideoStatus
@@ -60,7 +63,7 @@ const CameraButton = ({
 
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
 	const selectedVideoDeviceId = useStore(getSelectedVideoDeviceId);
-	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
+	const mediaSession = useStore(getMediaSession);
 	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const { permission, deviceList, noDevices } = useBrowserPermission('video');
