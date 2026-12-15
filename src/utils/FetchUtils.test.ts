@@ -98,9 +98,37 @@ describe('FetchUtils', () => {
 	});
 
 	test('sendKeepaliveAPI rejects with the response status', async () => {
-		(global.fetch as Mock).mockResolvedValue({ ok: false, status: 413 });
+		(global.fetch as Mock).mockResolvedValue({ ok: false, status: 413, headers: new Headers() });
 		const reason = await sendKeepaliveAPI('test', {}).catch((error: unknown) => error);
 		expect(responseStatus(reason)).toBe(413);
+		expect((reason as ResponseError).retryAfterMs).toBeUndefined();
+	});
+
+	test('sendKeepaliveAPI passes on Retry-After given in seconds or as a date', async () => {
+		(global.fetch as Mock).mockResolvedValueOnce({
+			ok: false,
+			status: 429,
+			headers: new Headers({ 'Retry-After': '30' })
+		});
+		const inSeconds = await sendKeepaliveAPI('test', {}).catch((error: unknown) => error);
+		expect((inSeconds as ResponseError).retryAfterMs).toBe(30_000);
+
+		(global.fetch as Mock).mockResolvedValueOnce({
+			ok: false,
+			status: 503,
+			headers: new Headers({ 'Retry-After': new Date(Date.now() + 90_000).toUTCString() })
+		});
+		const asDate = await sendKeepaliveAPI('test', {}).catch((error: unknown) => error);
+		expect((asDate as ResponseError).retryAfterMs).toBeGreaterThan(88_000);
+		expect((asDate as ResponseError).retryAfterMs).toBeLessThanOrEqual(90_000);
+
+		(global.fetch as Mock).mockResolvedValueOnce({
+			ok: false,
+			status: 503,
+			headers: new Headers({ 'Retry-After': 'soon' })
+		});
+		const unreadable = await sendKeepaliveAPI('test', {}).catch((error: unknown) => error);
+		expect((unreadable as ResponseError).retryAfterMs).toBeUndefined();
 	});
 
 	test('responseStatus is undefined for an error without a response', () => {

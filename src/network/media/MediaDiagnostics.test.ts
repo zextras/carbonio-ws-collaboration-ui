@@ -17,14 +17,16 @@ import {
 import MediaDiagnostics, {
 	FLUSH_INTERVAL_MS,
 	HEARTBEAT_MS,
+	KEEPALIVE_BUDGET_BYTES,
 	MAX_BATCH_BYTES,
 	MAX_BUFFERED_EVENTS,
-	MAX_FAILED_FLUSHES,
+	MAX_RETRY_DELAY_MS,
 	MAX_TEXT_LENGTH,
 	redact,
 	redactText
 } from './MediaDiagnostics';
 import { mockSendKeepaliveAPI } from '../../utils/__mocks__/FetchUtils';
+import { ResponseError } from '../../utils/FetchUtils';
 import { MediaDiagnosticEvent } from '../apis/MeetingsApi';
 
 vi.mock('../../utils/FetchUtils');
@@ -67,11 +69,47 @@ const inSequence = (times: number, step: (index: number) => Promise<void>): Prom
 
 const flushRepeatedly = (times: number): Promise<void> => inSequence(times, flushNow);
 
+const useManualClock = (): void => {
+	vi.useFakeTimers({ shouldAdvanceTime: false });
+	onTestFinished(() => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+	});
+};
+
 const redacted = '<redacted>';
 
 const redactedUrl = `wss://mail.example.com/rtc/v1?${redacted}`;
 
 const trackNotFound = 2;
+
+const bytesOf = (value: unknown): number =>
+	new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value)).length;
+
+const sdp = [
+	'v=0',
+	'o=- 4611731400430051336 2 IN IP4 127.0.0.1',
+	's=-',
+	't=0 0',
+	'a=group:BUNDLE 0',
+	'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+	'c=IN IP4 0.0.0.0',
+	'a=ice-ufrag:8hhY',
+	'a=ice-pwd:asd88fgpdd777uzjYhagZg',
+	'a=fingerprint:sha-256 49:66:12:17:0D:1C:91:AE:57:4C:C6:36:DD:D5:97:D2:7D:62:C9:9A:7F:B9:A3:F4:70:03:E7:43:91:73:23:5A',
+	'a=candidate:842163049 1 udp 1677729535 93.184.216.34 59142 typ srflx raddr 192.168.1.10 rport 59142 generation 0',
+	''
+].join('\r\n');
+
+const candidate =
+	'candidate:842163049 1 udp 1677729535 93.184.216.34 59142 typ srflx raddr 192.168.1.10 rport 59142';
+
+const turnCredential = 'KZ0k8m6Q1u3+V3h3o0Hc9yq2b1E=';
+
+const turnServer = {
+	urls: ['turn:93.184.216.34:3478?transport=udp'],
+	username: '1734300000:guest',
+	credential: turnCredential
+};
 
 let logExtension: Parameters<typeof setLogExtension>[0] | undefined;
 
@@ -143,6 +181,65 @@ describe('Diagnostics redaction', () => {
 		});
 	});
 
+	test('replaces any text that carries an SDP with its size, raw or JSON-encoded', () => {
+		expect(redactText(sdp)).toBe(`[sdp redacted, ${bytesOf(sdp)} bytes]`);
+		const logged = `unable to set offer ${JSON.stringify({ sdp })}`;
+		expect(redactText(logged)).toBe(`[sdp redacted, ${bytesOf(logged)} bytes]`);
+	});
+
+	test('drops SDP, ICE and TURN values by key, and keeps keys that only contain those letters', () => {
+		expect(
+			redact({
+				fields: { error: 'failed', sdp, mungedSdp: sdp, remoteSdp: { type: 'offer', sdp } },
+				iceServers: [turnServer],
+				candidate,
+				usernameFragment: '8hhY',
+				url: signallingUrl,
+				deviceId: 'mic1',
+				service: 'videoserver',
+				choice: 'ok'
+			})
+		).toStrictEqual({
+			fields: { error: 'failed', sdp: redacted, mungedSdp: redacted, remoteSdp: redacted },
+			iceServers: redacted,
+			candidate: redacted,
+			usernameFragment: redacted,
+			url: redacted,
+			deviceId: 'mic1',
+			service: 'videoserver',
+			choice: 'ok'
+		});
+	});
+
+	test('drops ICE credentials, fingerprints and candidate addresses from text, keeping the candidate type', () => {
+		expect(redactText('Failed to parse: a=ice-ufrag:8hhY a=ice-pwd:asd88fgpdd777uzjYhagZg')).toBe(
+			'Failed to parse: a=ice-ufrag:<redacted> a=ice-pwd:<redacted>'
+		);
+		expect(redactText(`bad a=fingerprint:sha-256 49:66:12:17:0D:1C:91:AE:57:4C`)).toBe(
+			'bad a=fingerprint:<redacted>'
+		);
+		expect(redactText(`ICE ${candidate}`)).toBe('ICE candidate:<redacted> typ srflx');
+		expect(redactText(`a=${candidate}\r\na=end-of-candidates`)).toBe(
+			'a=candidate:<redacted> typ srflx\r\na=end-of-candidates'
+		);
+	});
+
+	test('drops a TURN credential written as text and IP addresses, keeping times and versions', () => {
+		const redactedTurn = redactText(JSON.stringify(turnServer));
+		expect(redactedTurn).toBe(
+			'{"urls":["turn:<ip>:3478?transport=udp"],"username":"<redacted>","credential":"<redacted>"}'
+		);
+		expect(redactText(`credential ${turnCredential} refused`)).toBe(
+			'credential <redacted> refused'
+		);
+		expect(redactText('relay 93.184.216.34:3478 from 192.168.1.10')).toBe(
+			'relay <ip>:3478 from <ip>'
+		);
+		expect(redactText('host 2001:db8::1 and fe80::1ff:fe23:4567:890a')).toBe('host <ip> and <ip>');
+		const kept = 'at 10:20:30 on Chrome/131.0.0.0 Safari/537.36';
+		expect(redactText(kept)).toBe(kept);
+	});
+
 	test('keeps the status and reason LiveKit errors carry', () => {
 		const timeout = Object.assign(new Error('publishing rejected as engine not connected'), {
 			name: 'PublishTrackError',
@@ -192,7 +289,7 @@ describe('Diagnostics batching', () => {
 		await flushNow();
 		expect(JSON.stringify(sentEvents())).not.toContain(jwt);
 		expect(sentEvent('connectFailed')?.data).toStrictEqual({
-			url: redactedUrl,
+			url: redacted,
 			token: redacted
 		});
 	});
@@ -253,30 +350,143 @@ describe('Diagnostics batching', () => {
 		expect(sentEvent('event')?.data).toStrictEqual({ i: 5 });
 	});
 
-	test('gives up after repeated failures without surfacing an error', async () => {
-		vi.mocked(mockSendKeepaliveAPI).mockImplementation(() =>
-			Promise.reject(new Error('Controlled error: 404'))
-		);
+	test.each([400, 401, 403, 404, 413])(
+		'a batch refused with %i stops the recorder for the session',
+		async (status) => {
+			vi.mocked(mockSendKeepaliveAPI).mockRejectedValue(new ResponseError(status));
+			const recorder = startRecorder();
+			recorder.record('event');
+			await flushNow();
+			recorder.record('later');
+			window.dispatchEvent(new Event('pagehide'));
+			await vi.advanceTimersByTimeAsync(MAX_RETRY_DELAY_MS * 2);
+			recorder.stop();
+			expect(mockSendKeepaliveAPI).toHaveBeenCalledOnce();
+		}
+	);
+
+	test.each([
+		['a network error', new TypeError('Failed to fetch')],
+		['429', new ResponseError(429)],
+		['500', new ResponseError(500)],
+		['503', new ResponseError(503)]
+	])('a batch that fails with %s is sent again ahead of the events after it', async (_, reason) => {
+		useManualClock();
+		vi.mocked(mockSendKeepaliveAPI).mockRejectedValueOnce(reason);
 		const recorder = startRecorder();
-		await inSequence(MAX_FAILED_FLUSHES + 2, (i) => {
-			recorder.record('event', { i });
-			return flushNow();
-		});
-		expect(mockSendKeepaliveAPI).toHaveBeenCalledTimes(MAX_FAILED_FLUSHES);
-		recorder.stop();
-		expect(mockSendKeepaliveAPI).toHaveBeenCalledTimes(MAX_FAILED_FLUSHES);
+		recorder.record('first');
+		await flushNow();
+		recorder.record('second');
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS * 2);
+		expect(sentBatches()).toHaveLength(2);
+		expect(sentBatches()[1].map(({ kind }) => kind)).toStrictEqual([
+			'session',
+			'first',
+			'second',
+			'heartbeat'
+		]);
 	});
 
-	test('a success resets the failure count', async () => {
+	test('backs off exponentially, up to a minute, while the endpoint keeps failing', async () => {
+		useManualClock();
+		vi.mocked(mockSendKeepaliveAPI).mockRejectedValue(new ResponseError(503));
+		startRecorder();
+		const attempts: number[] = [];
+		const after = async (ms: number): Promise<void> => {
+			await vi.advanceTimersByTimeAsync(ms - 1);
+			attempts.push(mockSendKeepaliveAPI.mock.calls.length);
+			await vi.advanceTimersByTimeAsync(1);
+			attempts.push(mockSendKeepaliveAPI.mock.calls.length);
+		};
+		await after(FLUSH_INTERVAL_MS);
+		await after(FLUSH_INTERVAL_MS * 2);
+		await after(FLUSH_INTERVAL_MS * 4);
+		await after(MAX_RETRY_DELAY_MS);
+		await after(MAX_RETRY_DELAY_MS);
+		expect(attempts).toStrictEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
+	});
+
+	test('waits as long as Retry-After asks before sending again', async () => {
+		useManualClock();
+		vi.mocked(mockSendKeepaliveAPI).mockRejectedValueOnce(new ResponseError(429, 45_000));
+		startRecorder();
+		await flushNow();
+		await vi.advanceTimersByTimeAsync(45_000 - 1);
+		expect(mockSendKeepaliveAPI).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(mockSendKeepaliveAPI).toHaveBeenCalledTimes(2);
+	});
+
+	test('a success after failures goes back to the regular period', async () => {
+		useManualClock();
 		vi.mocked(mockSendKeepaliveAPI)
-			.mockImplementationOnce(() => Promise.reject(new Error('Controlled error')))
-			.mockImplementationOnce(() => Promise.reject(new Error('Controlled error')));
+			.mockRejectedValueOnce(new ResponseError(503))
+			.mockRejectedValueOnce(new ResponseError(503));
 		const recorder = startRecorder();
-		await inSequence(MAX_FAILED_FLUSHES + 2, (i) => {
-			recorder.record('event', { i });
-			return flushNow();
+		await vi.advanceTimersByTimeAsync(
+			FLUSH_INTERVAL_MS + FLUSH_INTERVAL_MS * 2 + FLUSH_INTERVAL_MS * 4
+		);
+		expect(mockSendKeepaliveAPI).toHaveBeenCalledTimes(3);
+		recorder.record('next');
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS - 1);
+		expect(mockSendKeepaliveAPI).toHaveBeenCalledTimes(3);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(mockSendKeepaliveAPI).toHaveBeenCalledTimes(4);
+	});
+
+	test('keeps the latest events within the buffer cap while the endpoint is down', async () => {
+		useManualClock();
+		vi.mocked(mockSendKeepaliveAPI).mockRejectedValueOnce(new ResponseError(503));
+		const recorder = startRecorder();
+		const extra = 50;
+		for (let i = 0; i < MAX_BUFFERED_EVENTS + extra; i += 1) recorder.record('event', { i });
+		await flushNow();
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS * 2);
+		const heartbeats = 1;
+		const recorded = 1 + MAX_BUFFERED_EVENTS + extra + heartbeats;
+		expect(sentBatches()[1][0]).toStrictEqual({
+			ts: expect.any(Number),
+			kind: 'dropped',
+			data: { count: recorded - MAX_BUFFERED_EVENTS }
 		});
-		expect(mockSendKeepaliveAPI).toHaveBeenCalledTimes(MAX_FAILED_FLUSHES + 2);
+		expect(sentBatches()[1][1]).toMatchObject({ kind: 'event', data: { i: extra + heartbeats } });
+		await flushRepeatedly(5);
+		expect(sentKinds()).toContain('heartbeat');
+		expect(sentEvents().findLast(({ kind }) => kind === 'event')?.data).toStrictEqual({
+			i: MAX_BUFFERED_EVENTS + extra - 1
+		});
+	});
+
+	test('a page leave keeps the keepalive requests in flight within the browser budget', async () => {
+		const pending: Array<() => void> = [];
+		vi.mocked(mockSendKeepaliveAPI).mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					pending.push(resolve);
+				})
+		);
+		const recorder = startRecorder();
+		for (let i = 0; i < 400; i += 1) recorder.record('log', { message: 'x '.repeat(250), i });
+		await flushNow();
+		window.dispatchEvent(new Event('pagehide'));
+		vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+		document.dispatchEvent(new Event('visibilitychange'));
+		document.dispatchEvent(new Event('freeze'));
+		const inFlight = (): number =>
+			mockSendKeepaliveAPI.mock.calls.reduce((total, [, body]) => total + bytesOf(body), 0);
+		expect(KEEPALIVE_BUDGET_BYTES).toBeLessThan(64 * 1024);
+		expect(mockSendKeepaliveAPI.mock.calls.length).toBeGreaterThan(1);
+		expect(inFlight()).toBeLessThanOrEqual(KEEPALIVE_BUDGET_BYTES);
+
+		const sent = mockSendKeepaliveAPI.mock.calls.length;
+		pending.splice(0).forEach((resolve) => resolve());
+		await vi.advanceTimersByTimeAsync(0);
+		document.dispatchEvent(new Event('freeze'));
+		expect(mockSendKeepaliveAPI.mock.calls.length).toBeGreaterThan(sent);
+		const later = mockSendKeepaliveAPI.mock.calls
+			.slice(sent)
+			.reduce((total, [, body]) => total + bytesOf(body), 0);
+		expect(later).toBeLessThanOrEqual(KEEPALIVE_BUDGET_BYTES);
 	});
 
 	test('stop sends what is left at once, removes its listeners and records nothing more', async () => {

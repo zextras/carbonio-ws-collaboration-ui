@@ -27,4 +27,4 @@ export enum RequestType {
 	DELETE = 'DELETE'
 }
 
-export { buildQueryString } from '../FetchUtils';
+export { buildQueryString, ResponseError, responseStatus } from '../FetchUtils';

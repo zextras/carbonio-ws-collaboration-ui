@@ -38,11 +38,22 @@ const MAX_VERSION_MISMATCH_RETRIES = 3;
 export class ResponseError extends Error {
 	readonly status: number;
 
-	constructor(status: number) {
+	readonly retryAfterMs?: number;
+
+	constructor(status: number, retryAfterMs?: number) {
 		super('status ko');
 		this.status = status;
+		this.retryAfterMs = retryAfterMs;
 	}
 }
+
+const retryAfterMs = (header: string | null): number | undefined => {
+	if (!header) return undefined;
+	const seconds = Number(header);
+	if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+	const date = Date.parse(header);
+	return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+};
 
 export const responseStatus = (reason: unknown): number | undefined =>
 	reason instanceof ResponseError ? reason.status : undefined;
@@ -113,7 +124,9 @@ export const sendKeepaliveAPI = (
 		body: JSON.stringify(data),
 		keepalive: true
 	}).then((response) => {
-		if (!response.ok) throw new ResponseError(response.status);
+		if (!response.ok) {
+			throw new ResponseError(response.status, retryAfterMs(response.headers.get('Retry-After')));
+		}
 	});
 };
 
