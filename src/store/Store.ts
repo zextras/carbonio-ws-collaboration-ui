@@ -83,7 +83,8 @@ const useStore = create<RootStore>()(
 			}
 		),
 		{
-			name: 'carbonio-ws-collaboration-ui'
+			name: 'carbonio-ws-collaboration-ui',
+			enabled: process.env.NODE_ENV === 'development'
 		}
 	)
 );
