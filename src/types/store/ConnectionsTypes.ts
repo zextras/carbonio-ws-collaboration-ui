@@ -11,6 +11,8 @@ export type ConnectionsStoreSlice = {
 	setWebsocketStatus: (status: boolean) => void;
 	setMessageBrokerStatus: (status: boolean) => void;
 	resetXmppData: () => void;
+	// The WSC 2.0.0 catch-up: like resetXmppData, but what the user is writing stays
+	resetChatData: () => void;
 };
 
 export type Connections = {

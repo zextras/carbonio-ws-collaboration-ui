@@ -6,11 +6,32 @@
  */
 
 import { produce } from 'immer';
-import { forEach } from 'lodash';
+import { forEach, mapValues, pick } from 'lodash';
 import { StateCreator } from 'zustand';
 
+import { ActiveConversation } from '../../types/store/ActiveConversationTypes';
 import { ConnectionsStoreSlice } from '../../types/store/ConnectionsTypes';
 import { RootStore } from '../../types/store/StoreTypes';
+
+// What the user is writing or has open in a conversation: the rest reloads from the server
+const KEPT_ON_CATCH_UP: Array<keyof ActiveConversation> = [
+	'draftMessage',
+	'referenceMessage',
+	'filesToAttach',
+	'forwardMessageList',
+	'inputHasFocus',
+	'infoPanelStatus'
+];
+
+function resetPresence(draft: RootStore): void {
+	forEach(draft.users, (user) => {
+		draft.users[user.id] = {
+			...draft.users[user.id],
+			online: undefined,
+			lastActivity: undefined
+		};
+	});
+}
 
 export const useConnectionsStoreSlice: StateCreator<
 	RootStore,
@@ -61,18 +82,26 @@ export const useConnectionsStoreSlice: StateCreator<
 	resetXmppData: (): void => {
 		set(
 			produce((draft: RootStore) => {
-				forEach(draft.users, (user) => {
-					draft.users[user.id] = {
-						...draft.users[user.id],
-						online: undefined,
-						lastActivity: undefined
-					};
-				});
+				resetPresence(draft);
 				draft.chatsRegistry = {};
 				draft.activeConversations = {};
 			}),
 			false,
 			'CONNECTIONS/RESET_XMPP_DATA'
+		);
+	},
+	resetChatData: (): void => {
+		set(
+			produce((draft: RootStore) => {
+				resetPresence(draft);
+				draft.chatsRegistry = {};
+				draft.activeConversations = mapValues(
+					draft.activeConversations,
+					(conversation) => pick(conversation, KEPT_ON_CATCH_UP) as ActiveConversation
+				);
+			}),
+			false,
+			'CONNECTIONS/RESET_CHAT_DATA'
 		);
 	}
 });
