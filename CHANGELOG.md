@@ -1,3 +1,9 @@
+## [0.20.17](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.16...v0.20.17) (2026-12-15)
+
+### Other changes
+
+* **deps:** update dependency zextras/jenkins-lib-common to v5.6.8 ([#910](https://github.com/zextras/carbonio-ws-collaboration-ui/issues/910)) ([5b3672b](https://github.com/zextras/carbonio-ws-collaboration-ui/commit/5b3672b0d5aed7ea0f788195da91b19ecffcee5d))
+
 ## [0.20.16](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.15...v0.20.16) (2026-12-15)
 
 ### Other changes
