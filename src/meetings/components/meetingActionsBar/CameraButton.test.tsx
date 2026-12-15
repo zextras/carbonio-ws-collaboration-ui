@@ -216,7 +216,9 @@ describe('Camera button', () => {
 		await waitFor(() => expect(cameraButton).toBeEnabled());
 
 		await user.click(cameraButton);
-		await waitFor(() => expect(room.localParticipant.setCameraEnabled).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(room.localParticipant.createTracks).toHaveBeenCalledWith({ video: {} })
+		);
 		await waitFor(() => expect(cameraButton).toBeEnabled());
 		expect(room.localParticipant.getTrackPublication(Track.Source.Camera)).toBeUndefined();
 		expect(useStore.getState().meetingMedia?.participants.userId.video).toBe(false);

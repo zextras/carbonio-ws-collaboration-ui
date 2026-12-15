@@ -9,7 +9,9 @@ import {
 	ConnectionState,
 	DisconnectReason,
 	LocalParticipant,
+	LocalTrack,
 	LocalTrackPublication,
+	LocalVideoTrack,
 	Participant,
 	RemoteParticipant,
 	RemoteTrack,
@@ -321,31 +323,53 @@ export default class MeetingMediaSession {
 		});
 	}
 
-	private async publishMicrophone(): Promise<void> {
-		const publication = this.participant.getTrackPublication(Track.Source.Microphone);
-		if (publication) {
-			if (this.microphoneEnabled && publication.isMuted) {
-				await this.participant.setMicrophoneEnabled(true);
-			}
-			return;
-		}
-		if (this.microphoneEnabled) {
-			await this.participant.setMicrophoneEnabled(true);
-			return;
-		}
-		// Captured while muted, as main does, to keep a Bluetooth headset in HFP and unmute without a gap
-		const [track] = await this.participant.createTracks({ audio: true });
+	// setXEnabled cannot drop a capture that resolves after a leave, so new captures are published here
+	private async publishCapture(
+		capturing: Promise<LocalTrack[]>,
+		prepare: (track: LocalTrack) => Promise<void>,
+		options?: TrackPublishOptions
+	): Promise<void> {
+		const [track] = await capturing;
 		if (this.closed) {
 			track.stop();
 			return;
 		}
 		try {
-			await track.mute();
-			await this.participant.publishTrack(track);
+			await prepare(track);
+			if (this.closed) {
+				track.stop();
+				return;
+			}
+			await this.participant.publishTrack(track, options);
 		} catch (reason) {
 			track.stop();
 			throw reason;
 		}
+		if (this.closed) track.stop();
+	}
+
+	private async publishMicrophone(): Promise<void> {
+		const publication = this.participant.getTrackPublication(Track.Source.Microphone);
+		if (!publication) {
+			await this.publishCapture(this.participant.createTracks({ audio: true }), async (track) => {
+				// Captured while muted, as main does, to keep a Bluetooth headset in HFP and unmute without a gap
+				if (!this.microphoneEnabled) await track.mute();
+			});
+		} else if (this.microphoneEnabled && publication.isMuted) {
+			await this.participant.setMicrophoneEnabled(true);
+		}
+		if (
+			!this.closed &&
+			!this.microphoneEnabled &&
+			this.isPublishedUnmuted(Track.Source.Microphone)
+		) {
+			await this.participant.setMicrophoneEnabled(false);
+		}
+	}
+
+	private isPublishedUnmuted(source: Track.Source): boolean {
+		const publication = this.participant.getTrackPublication(source);
+		return !!publication && !publication.isMuted;
 	}
 
 	muteMicrophone(): void {
@@ -359,7 +383,7 @@ export default class MeetingMediaSession {
 			if (!this.microphoneEnabled || this.closed || !this.connected) return;
 			const epoch = this.connectionEpoch;
 			try {
-				await this.participant.setMicrophoneEnabled(true);
+				await this.publishMicrophone();
 			} catch (reason) {
 				const onThisConnection = this.failsOnThisConnection(epoch);
 				this.recordPublishFailure(Track.Source.Microphone, reason, onThisConnection);
@@ -378,20 +402,18 @@ export default class MeetingMediaSession {
 
 	private async enableCamera(): Promise<void> {
 		const publication = this.participant.getTrackPublication(Track.Source.Camera);
-		if (publication && !publication.isMuted) return;
-		if (publication) {
+		if (!publication) {
+			await this.publishCapture(
+				this.participant.createTracks({ video: { ...this.cameraCapture } }),
+				(track) => this.startBackground(track as LocalVideoTrack)
+			);
+		} else if (publication.isMuted) {
 			await this.participant.setCameraEnabled(true);
 			await this.applyBackground();
-			return;
 		}
-		const processor =
-			this.background === VirtualBackgroundType.NONE
-				? undefined
-				: await createBackgroundProcessor(this.background);
-		await this.participant.setCameraEnabled(true, {
-			...this.cameraCapture,
-			...(processor && { processor })
-		});
+		if (!this.closed && !this.cameraEnabled && this.isPublishedUnmuted(Track.Source.Camera)) {
+			await this.participant.setCameraEnabled(false);
+		}
 	}
 
 	startVideo(capture: CameraCaptureOptions = {}): Promise<void> {
@@ -431,33 +453,55 @@ export default class MeetingMediaSession {
 		return this.enqueue(() => this.applyBackground());
 	}
 
-	private async applyBackground(): Promise<void> {
+	private async changeBackground(change: () => Promise<void>): Promise<void> {
+		try {
+			await change();
+		} catch (reason) {
+			console.warn(reason);
+			this.diagnostics.record('backgroundFailed', { background: this.background, error: reason });
+		}
+	}
+
+	private startBackground(track: LocalVideoTrack): Promise<void> {
+		return this.changeBackground(async () => {
+			if (this.background === VirtualBackgroundType.NONE) return;
+			const processor = await createBackgroundProcessor(this.background);
+			if (!processor) return;
+			try {
+				await track.setProcessor(processor);
+			} catch (reason) {
+				await processor.destroy().catch(() => undefined);
+				throw reason;
+			}
+		});
+	}
+
+	private applyBackground(): Promise<void> {
 		const publication = this.participant.getTrackPublication(Track.Source.Camera);
 		const track = publication?.videoTrack;
-		if (!track) return;
+		if (!track) return Promise.resolve();
 		const processor = track.getProcessor();
 		if (this.background === VirtualBackgroundType.NONE) {
-			if (processor) await track.stopProcessor();
-			return;
+			return processor ? this.changeBackground(() => track.stopProcessor()) : Promise.resolve();
 		}
 		if (isBackgroundProcessor(processor)) {
-			await processor.switchTo(backgroundMode(this.background));
-			return;
+			return this.changeBackground(() => processor.switchTo(backgroundMode(this.background)));
 		}
-		if (publication.isMuted) return;
-		const created = await createBackgroundProcessor(this.background);
-		if (created) await track.setProcessor(created);
+		if (publication.isMuted) return Promise.resolve();
+		return this.startBackground(track);
 	}
 
 	startScreenShare(): Promise<void> {
 		return this.enqueue(async () => {
-			if (this.closed) return;
-			await this.participant
-				.setScreenShareEnabled(true, SCREEN_SHARE_CAPTURE, SCREEN_SHARE_PUBLISH)
-				.catch((reason) => {
-					this.recordPublishFailure(Track.Source.ScreenShare, reason, !this.closed);
-					throw reason;
-				});
+			if (this.closed || this.participant.getTrackPublication(Track.Source.ScreenShare)) return;
+			await this.publishCapture(
+				this.participant.createScreenTracks(SCREEN_SHARE_CAPTURE),
+				async () => undefined,
+				SCREEN_SHARE_PUBLISH
+			).catch((reason) => {
+				this.recordPublishFailure(Track.Source.ScreenShare, reason, !this.closed);
+				throw reason;
+			});
 		});
 	}
 

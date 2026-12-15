@@ -66,11 +66,17 @@ class MockEmitter {
 
 export const PUBLISH_TIMEOUT_MS = 15_000;
 
+export const PENDING_PUBLICATION_TIMEOUT_MS = 10_000;
+
+const PENDING_PUBLICATION_POLL_MS = 20;
+
+export const mockCaptures: MediaStreamTrack[] = [];
+
 let captures = 0;
 
 const createCapture = (kind: string): MediaStreamTrack => {
 	captures += 1;
-	return {
+	const capture = {
 		id: `${kind}-capture-${captures}`,
 		kind,
 		enabled: true,
@@ -81,6 +87,8 @@ const createCapture = (kind: string): MediaStreamTrack => {
 		addEventListener: vi.fn(),
 		removeEventListener: vi.fn()
 	} as unknown as MediaStreamTrack;
+	mockCaptures.push(capture);
+	return capture;
 };
 
 const unwrapDevice = (deviceId: unknown): string | undefined => {
@@ -174,8 +182,8 @@ class MockLocalTrack extends MockEmitter {
 	});
 
 	setProcessor = vi.fn(async (processor: MockProcessor) => {
-		if (this.processor) await this.stopProcessor();
 		await processor.init({ track: this.mediaStreamTrack, kind: this.kind });
+		if (this.processor) await this.stopProcessor();
 		this.processor = processor;
 	});
 
@@ -285,7 +293,9 @@ class MockLocalParticipant extends MockEmitter {
 
 	private readonly connectionWaiters = new Set<() => void>();
 
-	private readonly pendingPublishing = new Map<string, Promise<MockPublication | undefined>>();
+	private readonly pendingPublishing = new Set<string>();
+
+	private readonly pendingPublishPromises = new Map<MockLocalTrack, Promise<MockPublication>>();
 
 	constructor(room: Room) {
 		super();
@@ -300,29 +310,50 @@ class MockLocalParticipant extends MockEmitter {
 
 	createTracks = vi.fn(
 		async (options: { audio?: boolean | CaptureOptions; video?: boolean | CaptureOptions }) => {
-			const tracks: MockLocalTrack[] = [];
-			if (options.audio) {
-				const capture = {
-					...this.roomOptions.audioCaptureDefaults,
-					...(options.audio === true ? {} : options.audio)
-				};
-				const track = new LocalAudioTrack(createCapture('audio'), capture, false);
-				track.source = actual.Track.Source.Microphone;
-				tracks.push(track);
+			const audio = options.audio && {
+				...this.roomOptions.audioCaptureDefaults,
+				...(options.audio === true ? {} : options.audio)
+			};
+			const video = options.video && {
+				...this.roomOptions.videoCaptureDefaults,
+				...(options.video === true ? {} : options.video)
+			};
+			try {
+				return await this.createLocalTracks(audio, video);
+			} catch (reason) {
+				const exact = [audio, video].some(
+					(capture) => !!capture && typeof capture.deviceId === 'string'
+				);
+				if (!exact) throw reason;
+				const ideal = (capture: CaptureOptions | false | undefined): CaptureOptions | false =>
+					!!capture && {
+						...capture,
+						...(typeof capture.deviceId === 'string' && { deviceId: { ideal: capture.deviceId } })
+					};
+				return this.createLocalTracks(ideal(audio), ideal(video));
 			}
-			if (options.video) {
-				const { processor, ...capture } = {
-					...this.roomOptions.videoCaptureDefaults,
-					...(options.video === true ? {} : options.video)
-				};
-				const track = new LocalVideoTrack(createCapture('video'), capture, false);
-				track.source = actual.Track.Source.Camera;
-				if (processor) await track.setProcessor(processor);
-				tracks.push(track);
-			}
-			return tracks;
 		}
 	);
+
+	private async createLocalTracks(
+		audio: CaptureOptions | false | undefined,
+		video: CaptureOptions | false | undefined
+	): Promise<MockLocalTrack[]> {
+		const tracks: MockLocalTrack[] = [];
+		if (audio) {
+			const track = new LocalAudioTrack(createCapture('audio'), audio, false);
+			track.source = actual.Track.Source.Microphone;
+			tracks.push(track);
+		}
+		if (video) {
+			const { processor, ...capture } = video;
+			const track = new LocalVideoTrack(createCapture('video'), capture, false);
+			track.source = actual.Track.Source.Camera;
+			if (processor) await track.setProcessor(processor as MockProcessor);
+			tracks.push(track);
+		}
+		return tracks;
+	}
 
 	createScreenTracks = vi.fn(async (options?: CaptureOptions) => {
 		const track = new LocalVideoTrack(createCapture('video'), options, false);
@@ -357,6 +388,20 @@ class MockLocalParticipant extends MockEmitter {
 		track.source = source;
 		const existing = this.trackPublications.get(source);
 		if (existing?.track === track) return existing;
+		const publishing = this.publish(track, source, options);
+		this.pendingPublishPromises.set(track, publishing);
+		try {
+			return await publishing;
+		} finally {
+			this.pendingPublishPromises.delete(track);
+		}
+	});
+
+	private async publish(
+		track: MockLocalTrack,
+		source: string,
+		options?: { source?: string }
+	): Promise<MockPublication> {
 		await this.waitUntilConnected(track);
 		track.published = true;
 		track.publishOptions = options;
@@ -375,7 +420,7 @@ class MockLocalParticipant extends MockEmitter {
 		this.room.emit(actual.RoomEvent.LocalTrackPublished, publication, this);
 		this.setActiveDevice(source, track.deviceId);
 		return publication;
-	});
+	}
 
 	unpublishTrack = vi.fn(async (track: MockLocalTrack, stopOnUnpublish?: boolean) => {
 		const publication = this.trackPublications.get(track.source);
@@ -413,34 +458,54 @@ class MockLocalParticipant extends MockEmitter {
 		}
 	}
 
+	private async waitForPendingPublicationOfSource(
+		source: string,
+		deadline = Date.now() + PENDING_PUBLICATION_TIMEOUT_MS
+	): Promise<MockPublication | undefined> {
+		const pending = [...this.pendingPublishPromises.entries()].find(
+			([track]) => track.source === source
+		);
+		if (pending) return pending[1];
+		if (Date.now() >= deadline) return undefined;
+		await new Promise((resolve) => {
+			setTimeout(resolve, PENDING_PUBLICATION_POLL_MS);
+		});
+		return this.waitForPendingPublicationOfSource(source, deadline);
+	}
+
 	private async setTrackEnabled(
 		source: string,
 		enabled: boolean,
 		options?: CaptureOptions,
 		publishOptions?: Record<string, unknown>
 	): Promise<MockPublication | undefined> {
-		const pending = this.pendingPublishing.get(source);
-		const publication =
-			this.trackPublications.get(source) ?? (await pending?.catch(() => undefined));
-		if (!enabled) {
-			if (publication && source === actual.Track.Source.ScreenShare) {
-				await this.unpublishTrack(publication.track);
-			} else {
-				await publication?.track.mute();
+		let publication = this.trackPublications.get(source);
+		if (enabled) {
+			if (publication) {
+				await publication.track.unmute();
+				return publication;
 			}
-			return publication;
+			if (this.pendingPublishing.has(source)) {
+				const pending = await this.waitForPendingPublicationOfSource(source);
+				await pending?.track.unmute();
+				return pending;
+			}
+			this.pendingPublishing.add(source);
+			try {
+				return await this.createAndPublish(source, options, publishOptions);
+			} finally {
+				this.pendingPublishing.delete(source);
+			}
 		}
-		if (publication) {
-			await publication.track.unmute();
-			return publication;
+		if (!publication && this.pendingPublishing.has(source)) {
+			publication = await this.waitForPendingPublicationOfSource(source);
 		}
-		const publishing = this.createAndPublish(source, options, publishOptions);
-		this.pendingPublishing.set(source, publishing);
-		try {
-			return await publishing;
-		} finally {
-			this.pendingPublishing.delete(source);
+		if (publication && source === actual.Track.Source.ScreenShare) {
+			await this.unpublishTrack(publication.track);
+		} else {
+			await publication?.track.mute();
 		}
+		return publication;
 	}
 
 	private async createAndPublish(

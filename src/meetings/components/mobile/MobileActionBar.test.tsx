@@ -181,8 +181,8 @@ describe('MobileActionBar test', () => {
 		const videoButtonOn = await screen.findByTestId('icon: Video');
 		await waitFor(() => expect(videoButtonOn.closest('button')).toBeEnabled());
 
-		expect(room.localParticipant.setCameraEnabled).toHaveBeenCalledExactlyOnceWith(true, {
-			facingMode: 'user'
+		expect(room.localParticipant.createTracks).toHaveBeenCalledWith({
+			video: { facingMode: 'user' }
 		});
 		const camera = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
 		expect(camera).toBeDefined();
