@@ -170,7 +170,7 @@ describe('Microphone button', () => {
 		expect(microphoneButton).toBeEnabled();
 	});
 
-	test('Microphone button unmutes the microphone, leaves the device to LiveKit and does not call the REST API', async () => {
+	test('Microphone button unmutes the selected microphone and does not call the REST API', async () => {
 		activeMeetingSetup(false);
 		useStore.getState().setSelectedDeviceId(STREAM_TYPE.AUDIO, 'micId');
 		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
@@ -182,7 +182,7 @@ describe('Microphone button', () => {
 		await waitFor(() => expect(microphoneButton).toBeEnabled());
 
 		await user.click(microphoneButton);
-		expect(unmuteMicrophone).toHaveBeenCalledExactlyOnceWith();
+		expect(unmuteMicrophone).toHaveBeenCalledWith('micId');
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 

@@ -6,20 +6,22 @@
 import React from 'react';
 
 import { act, screen, waitFor } from '@testing-library/react';
-import { Track } from 'livekit-client';
 
 import MobileActionBar from './MobileActionBar';
 import * as api from '../../../network/apis/MeetingsApi';
-import * as TurnCredentials from '../../../network/media/TurnCredentials';
 import useStore from '../../../store/Store';
-import { getMockRoom, MockLiveKitRoom, setMockCallState } from '../../../tests/createLiveKitMock';
+import {
+	createMockMediaStream,
+	createMockMediaStreamTrack,
+	setMockCallState
+} from '../../../tests/createLiveKitMock';
 import { createMockMeeting, createMockRoom } from '../../../tests/createMock';
 import { routerContextSetup } from '../../../tests/test-utils';
 import { MeetingBe } from '../../../types/network/models/meetingBeTypes';
 import { RoomBe } from '../../../types/network/models/roomBeTypes';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
-import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
+import * as UserMediaManager from '../../../utils/UserMediaManager';
 import { MobileMeetingView } from '../../views/mobile/MeetingSkeletonMobile';
 
 const mockMeeting: MeetingBe = createMockMeeting();
@@ -28,21 +30,6 @@ const mockRoom: RoomBe = createMockRoom({
 	type: RoomType.GROUP,
 	members: [{ userId: 'userId', owner: true }]
 });
-
-const connectMediaSession = async (): Promise<MockLiveKitRoom> => {
-	vi.spyOn(api, 'getMediaConnection').mockResolvedValue({
-		path: '/services/videoserver',
-		token: 'media-token'
-	});
-	vi.spyOn(TurnCredentials, 'fetchTurnIceServers').mockResolvedValue([]);
-	const mediaSession = useStore.getState().activeMeeting?.mediaSession;
-	mediaSession?.connect();
-	const room = getMockRoom(mediaSession);
-	await waitFor(() =>
-		expect(useStore.getState().meetingMedia?.connectionState).toBe(MediaConnectionState.CONNECTED)
-	);
-	return room;
-};
 
 describe('MobileActionBar test', () => {
 	test('Set participants view', async () => {
@@ -161,12 +148,16 @@ describe('MobileActionBar test', () => {
 	});
 
 	test('Toggle video stream: publishes the front camera and re-enables the button', async () => {
+		const frontCamera = createMockMediaStream([createMockMediaStreamTrack('video')]);
+		const spyOnGetFrontCameraStream = vi
+			.spyOn(UserMediaManager, 'getFrontCameraStream')
+			.mockResolvedValue(frontCamera);
+
 		const store = useStore.getState();
 		store.setLoginInfo({ id: 'userId', name: 'User' });
 		store.addRooms([mockRoom]);
 		store.addMeetings([mockMeeting]);
 		store.meetingConnection(mockMeeting.id);
-		const room = await connectMediaSession();
 
 		const { user } = routerContextSetup(
 			<MobileActionBar
@@ -178,17 +169,13 @@ describe('MobileActionBar test', () => {
 		);
 		const videoButtonOff = screen.getByTestId('icon: VideoOff');
 		await user.click(videoButtonOff);
-		const videoButtonOn = await screen.findByTestId('icon: Video');
-		await waitFor(() => expect(videoButtonOn.closest('button')).toBeEnabled());
+		await waitFor(() => expect(videoButtonOff.closest('button')).toBeEnabled());
 
-		expect(room.localParticipant.createTracks).toHaveBeenCalledWith({
-			video: { facingMode: 'user' }
-		});
-		const camera = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
-		expect(camera).toBeDefined();
-		expect(useStore.getState().meetingMedia?.tracks[`userId-${STREAM_TYPE.VIDEO}`]?.track).toBe(
-			camera
-		);
+		expect(spyOnGetFrontCameraStream).toHaveBeenCalled();
+		expect(
+			useStore.getState().meetingMedia?.tracks[`userId-${STREAM_TYPE.VIDEO}`]?.track
+				.mediaStreamTrack
+		).toBe(frontCamera.getVideoTracks()[0]);
 	});
 
 	test('Toggle video stream: stops the video when video is already on', async () => {

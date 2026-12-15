@@ -101,7 +101,7 @@ const CameraButton = ({
 				if (videoStatus) {
 					await mediaSession?.stopVideo();
 				} else {
-					await mediaSession?.startVideo();
+					await mediaSession?.startVideo(selectedVideoDeviceId);
 				}
 			} catch (reason) {
 				console.error(reason);
@@ -109,7 +109,7 @@ const CameraButton = ({
 				setButtonStatus(true);
 			}
 		},
-		[videoStatus, mediaSession]
+		[videoStatus, mediaSession, selectedVideoDeviceId]
 	);
 
 	const tooltipLabel = useMemo(() => {

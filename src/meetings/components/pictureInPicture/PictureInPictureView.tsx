@@ -12,6 +12,10 @@ import { useTranslation } from 'react-i18next';
 import useMediaDevices from '../../../hooks/useMediaDevices';
 import useTilesOrder from '../../../hooks/useTilesOrder';
 import {
+	getSelectedAudioDeviceId,
+	getSelectedVideoDeviceId
+} from '../../../store/selectors/ActiveMeetingSelectors';
+import {
 	getIsMediaConnected,
 	getNameOfFirstTalkingUser,
 	getParticipantAudioStatus,
@@ -53,7 +57,9 @@ const PictureInPictureView = (): ReactElement => {
 	const whoIsSpeaking = useStore(getNameOfFirstTalkingUser);
 	const mediaSession = useStore((store) => store.activeMeeting?.mediaSession);
 	const videoStatus = useStore((store) => getParticipantVideoStatus(store, meetingId, myUserId));
+	const selectedVideoDeviceId = useStore(getSelectedVideoDeviceId);
 	const audioStatus = useStore((store) => getParticipantAudioStatus(store, meetingId, myUserId));
+	const selectedAudioDeviceId = useStore(getSelectedAudioDeviceId);
 	const isMediaConnected = useStore(getIsMediaConnected);
 
 	const { permission: audioPermission } = useMediaDevices('audio');
@@ -76,13 +82,13 @@ const PictureInPictureView = (): ReactElement => {
 				if (audioStatus) {
 					mediaSession?.muteMicrophone();
 				} else {
-					await mediaSession?.unmuteMicrophone();
+					await mediaSession?.unmuteMicrophone(selectedAudioDeviceId);
 				}
 			} catch (e) {
 				console.error(e);
 			}
 		},
-		[audioStatus, mediaSession]
+		[audioStatus, mediaSession, selectedAudioDeviceId]
 	);
 
 	const toggleVideoStream = useCallback(
@@ -92,13 +98,13 @@ const PictureInPictureView = (): ReactElement => {
 				if (videoStatus) {
 					await mediaSession?.stopVideo();
 				} else {
-					await mediaSession?.startVideo();
+					await mediaSession?.startVideo(selectedVideoDeviceId);
 				}
 			} catch (error) {
 				console.log(error);
 			}
 		},
-		[videoStatus, mediaSession]
+		[videoStatus, mediaSession, selectedVideoDeviceId]
 	);
 
 	const { centralTile } = useTilesOrder(meetingId!);

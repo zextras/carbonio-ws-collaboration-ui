@@ -38,22 +38,11 @@ const MAX_VERSION_MISMATCH_RETRIES = 3;
 export class ResponseError extends Error {
 	readonly status: number;
 
-	readonly retryAfterMs?: number;
-
-	constructor(status: number, retryAfterMs?: number) {
+	constructor(status: number) {
 		super('status ko');
 		this.status = status;
-		this.retryAfterMs = retryAfterMs;
 	}
 }
-
-const retryAfterMs = (header: string | null): number | undefined => {
-	if (!header) return undefined;
-	const seconds = Number(header);
-	if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
-	const date = Date.parse(header);
-	return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
-};
 
 export const responseStatus = (reason: unknown): number | undefined =>
 	reason instanceof ResponseError ? reason.status : undefined;
@@ -111,24 +100,6 @@ export function fetchAPI<T>(
 			return Promise.reject(err);
 		});
 }
-
-export const sendKeepaliveAPI = (
-	endpoint: string,
-	data: Record<string, unknown>
-): Promise<void> => {
-	const headers = buildHeaders();
-	headers.append(contentTypeHeader, 'application/json');
-	return fetch(BASE_PATH + endpoint, {
-		method: RequestType.POST,
-		headers,
-		body: JSON.stringify(data),
-		keepalive: true
-	}).then((response) => {
-		if (!response.ok) {
-			throw new ResponseError(response.status, retryAfterMs(response.headers.get('Retry-After')));
-		}
-	});
-};
 
 export const sendFileFetchAPI = (
 	endpoint: string,

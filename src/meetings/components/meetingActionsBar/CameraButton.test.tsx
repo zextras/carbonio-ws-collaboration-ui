@@ -13,6 +13,8 @@ import * as api from '../../../network/apis/MeetingsApi';
 import * as TurnCredentials from '../../../network/media/TurnCredentials';
 import useStore from '../../../store/Store';
 import {
+	createMockMediaStream,
+	createMockMediaStreamTrack,
 	getMockRoom,
 	MockLiveKitRoom,
 	setMockCallState,
@@ -25,6 +27,7 @@ import { RoomBe } from '../../../types/network/models/roomBeTypes';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 import { MediaConnectionState } from '../../../types/store/MeetingMediaTypes';
 import { RoomType } from '../../../types/store/RoomTypes';
+import * as UserMediaManager from '../../../utils/UserMediaManager';
 
 const mockMeeting: MeetingBe = createMockMeeting();
 const mockRoom: RoomBe = createMockRoom({
@@ -172,7 +175,7 @@ describe('Camera button', () => {
 		expect(cameraButton).toBeEnabled();
 	});
 
-	test('Camera button starts the camera and leaves the device to LiveKit', async () => {
+	test('Camera button starts the selected camera', async () => {
 		activeMeetingSetup(false);
 		useStore.getState().setSelectedDeviceId(STREAM_TYPE.VIDEO, 'cameraId');
 		const startVideo = vi
@@ -184,7 +187,7 @@ describe('Camera button', () => {
 		await waitFor(() => expect(cameraButton).toBeEnabled());
 
 		await user.click(cameraButton);
-		expect(startVideo).toHaveBeenCalledExactlyOnceWith();
+		expect(startVideo).toHaveBeenCalledWith('cameraId');
 	});
 
 	test('Camera button is re-enabled when startVideo is rejected', async () => {
@@ -205,23 +208,15 @@ describe('Camera button', () => {
 
 	test('Camera button is re-enabled when the camera cannot be acquired', async () => {
 		activeMeetingSetup(false);
-		const room = await connectMediaSession();
-		await waitFor(() =>
-			expect(room.localParticipant.getTrackPublication(Track.Source.Microphone)).toBeDefined()
-		);
-		room.localParticipant.createTracks.mockRejectedValueOnce(controlledError);
+		vi.spyOn(UserMediaManager, 'getVideoStream').mockRejectedValue(controlledError);
 
 		const { user } = routerContextSetup(cameraButtonComponent, { meetingId: mockMeeting.id });
 		const cameraButton = await screen.findByTestId('cameraButton');
 		await waitFor(() => expect(cameraButton).toBeEnabled());
 
 		await user.click(cameraButton);
-		await waitFor(() =>
-			expect(room.localParticipant.createTracks).toHaveBeenCalledWith({ video: {} })
-		);
 		await waitFor(() => expect(cameraButton).toBeEnabled());
-		expect(room.localParticipant.getTrackPublication(Track.Source.Camera)).toBeUndefined();
-		expect(useStore.getState().meetingMedia?.participants.userId.video).toBe(false);
+		expect(useStore.getState().meetingMedia?.tracks).toStrictEqual({});
 	});
 
 	test('Camera button is re-enabled and the video flag stays off when the camera cannot be published', async () => {
@@ -229,6 +224,9 @@ describe('Camera button', () => {
 		const room = await connectMediaSession();
 		await waitFor(() =>
 			expect(room.localParticipant.getTrackPublication(Track.Source.Microphone)).toBeDefined()
+		);
+		vi.spyOn(UserMediaManager, 'getVideoStream').mockResolvedValue(
+			createMockMediaStream([createMockMediaStreamTrack('video')])
 		);
 		room.localParticipant.publishTrack.mockRejectedValueOnce(controlledError);
 

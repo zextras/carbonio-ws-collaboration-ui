@@ -6,15 +6,12 @@
 export const mockFetchAPI = vi.fn().mockImplementation(() => Promise.resolve({}));
 export const mockSendFileFetchAPI = vi.fn().mockImplementation(() => Promise.resolve({}));
 export const mockUploadFileFetchAPI = vi.fn().mockImplementation(() => Promise.resolve({}));
-export const mockSendKeepaliveAPI = vi.fn().mockImplementation(() => Promise.resolve());
 
 export const fetchAPI = mockFetchAPI;
 
 export const sendFileFetchAPI = mockSendFileFetchAPI;
 
 export const uploadFileFetchAPI = mockUploadFileFetchAPI;
-
-export const sendKeepaliveAPI = mockSendKeepaliveAPI;
 
 export const BASE_PATH = '/services/chats/';
 export const wscApiVersionHeader = 'X-WSC-API-VERSION';
@@ -27,4 +24,4 @@ export enum RequestType {
 	DELETE = 'DELETE'
 }
 
-export { buildQueryString, ResponseError, responseStatus } from '../FetchUtils';
+export { buildQueryString } from '../FetchUtils';

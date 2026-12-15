@@ -6,7 +6,6 @@
 
 import {
 	ConnectionState,
-	DisconnectReason,
 	LocalVideoTrack,
 	Participant,
 	RemoteParticipant,
@@ -25,36 +24,21 @@ export type MockLiveKitRoom = Room & {
 	connect: ReturnType<typeof vi.fn>;
 	disconnect: ReturnType<typeof vi.fn>;
 	startAudio: ReturnType<typeof vi.fn>;
-	switchActiveDevice: ReturnType<typeof vi.fn>;
 	setConnectionState: (state: ConnectionState) => void;
-	loseConnection: (reason?: DisconnectReason) => void;
 	localParticipant: Room['localParticipant'] & {
 		publishTrack: ReturnType<typeof vi.fn>;
 		unpublishTrack: ReturnType<typeof vi.fn>;
-		createTracks: ReturnType<typeof vi.fn>;
-		createScreenTracks: ReturnType<typeof vi.fn>;
-		setMicrophoneEnabled: ReturnType<typeof vi.fn>;
-		setCameraEnabled: ReturnType<typeof vi.fn>;
-		setScreenShareEnabled: ReturnType<typeof vi.fn>;
 	};
 };
 
 export type MockLocalTrack = LocalVideoTrack & {
 	published: boolean;
-	captureOptions: Record<string, unknown>;
-	publishOptions: unknown;
-	pendingDeviceChange: boolean;
 	mute: ReturnType<typeof vi.fn>;
 	unmute: ReturnType<typeof vi.fn>;
-	restartTrack: ReturnType<typeof vi.fn>;
-	setDeviceId: ReturnType<typeof vi.fn>;
-	setProcessor: ReturnType<typeof vi.fn>;
-	stopProcessor: ReturnType<typeof vi.fn>;
 	replaceTrack: ReturnType<typeof vi.fn>;
 	stop: ReturnType<typeof vi.fn>;
 	attach: ReturnType<typeof vi.fn>;
 	detach: ReturnType<typeof vi.fn>;
-	emit: (event: string, ...args: unknown[]) => boolean;
 };
 
 export const getMockRoom = (session: MeetingMediaSession | undefined): MockLiveKitRoom =>

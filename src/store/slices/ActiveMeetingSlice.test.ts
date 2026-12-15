@@ -86,6 +86,36 @@ describe('Active Meeting Slice', () => {
 	});
 
 	describe('Local streams', () => {
+		test('Set local audio stream', () => {
+			const streamMedia = new MediaStream();
+			useStore.getState().meetingConnection(meetingId);
+			useStore.getState().setLocalStreams(STREAM_TYPE.AUDIO, streamMedia);
+			expect(useStore.getState().activeMeeting?.localStreams.audio).toBe(streamMedia);
+		});
+
+		test('Set local video stream', () => {
+			const streamMedia = new MediaStream();
+			useStore.getState().meetingConnection(meetingId);
+			useStore.getState().setLocalStreams(STREAM_TYPE.VIDEO, streamMedia);
+			expect(useStore.getState().activeMeeting?.localStreams.video).toBe(streamMedia);
+		});
+
+		test('Set local screen stream', () => {
+			const streamMedia = new MediaStream();
+			useStore.getState().meetingConnection(meetingId);
+			useStore.getState().setLocalStreams(STREAM_TYPE.SCREEN, streamMedia);
+			expect(useStore.getState().activeMeeting?.localStreams.screen).toBe(streamMedia);
+		});
+
+		test('Remove local audio stream', () => {
+			const streamMedia = new MediaStream();
+			useStore.getState().meetingConnection(meetingId);
+			useStore.getState().setLocalStreams(STREAM_TYPE.AUDIO, streamMedia);
+			expect(useStore.getState().activeMeeting?.localStreams.audio).toBe(streamMedia);
+			useStore.getState().removeLocalStreams(STREAM_TYPE.AUDIO);
+			expect(useStore.getState().activeMeeting?.localStreams.audio).toBeUndefined();
+		});
+
 		test('Set audio device', () => {
 			const deviceId = 'deviceId';
 			useStore.getState().meetingConnection(meetingId);
@@ -239,6 +269,21 @@ describe('Active Meeting Slice', () => {
 			expect(useStore.getState().activeMeeting?.virtualBackground).toStrictEqual({
 				backgroundImage: VirtualBackgroundType.NONE
 			});
+		});
+
+		test('Set background stream', () => {
+			const streamMedia = new MediaStream();
+			useStore.getState().setBackgroundStream(streamMedia);
+			expect(useStore.getState().activeMeeting?.virtualBackground.updatedStream).toBe(streamMedia);
+		});
+
+		test('Remove background stream', () => {
+			const streamMedia = new MediaStream();
+			useStore.getState().setBackgroundStream(streamMedia);
+			expect(useStore.getState().activeMeeting?.virtualBackground.updatedStream).toBe(streamMedia);
+
+			useStore.getState().removeBackgroundStream();
+			expect(useStore.getState().activeMeeting?.virtualBackground.updatedStream).toBeUndefined();
 		});
 
 		test('Set virtual background', () => {
