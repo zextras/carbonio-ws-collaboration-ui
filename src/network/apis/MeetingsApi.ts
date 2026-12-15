@@ -19,7 +19,7 @@ import { RoomType } from '../../types/store/RoomTypes';
 import { UserType } from '../../types/store/UserTypes';
 import { BrowserUtils } from '../../utils/BrowserUtils';
 import { formatDate } from '../../utils/dateUtils';
-import { fetchAPI, RequestType } from '../../utils/FetchUtils';
+import { fetchAPI, RequestType, sendKeepaliveAPI } from '../../utils/FetchUtils';
 import { deleteRoomMember } from '../index';
 
 export const listMeetings = (): Promise<MeetingBe[]> =>
@@ -170,6 +170,13 @@ export const kickParticipant = (meetingId: string, userId: string): Promise<Resp
 
 export const getMediaConnection = (meetingId: string): Promise<MediaConnection> =>
 	fetchAPI<MediaConnection>(`meetings/${meetingId}/media/connection`, RequestType.GET);
+
+export type MediaDiagnosticEvent = { ts: number; kind: string; data?: Record<string, unknown> };
+
+export const sendMediaDiagnostics = (
+	meetingId: string,
+	events: MediaDiagnosticEvent[]
+): Promise<void> => sendKeepaliveAPI(`meetings/${meetingId}/media/diagnostics`, { events });
 
 export const getScheduledMeetingName = (meetingId: string): Promise<{ name: string }> =>
 	fetchAPI(`public/meetings/${meetingId}`, RequestType.GET);

@@ -101,6 +101,22 @@ export function fetchAPI<T>(
 		});
 }
 
+export const sendKeepaliveAPI = (
+	endpoint: string,
+	data: Record<string, unknown>
+): Promise<void> => {
+	const headers = buildHeaders();
+	headers.append(contentTypeHeader, 'application/json');
+	return fetch(BASE_PATH + endpoint, {
+		method: RequestType.POST,
+		headers,
+		body: JSON.stringify(data),
+		keepalive: true
+	}).then((response) => {
+		if (!response.ok) throw new ResponseError(response.status);
+	});
+};
+
 export const sendFileFetchAPI = (
 	endpoint: string,
 	method: RequestType,

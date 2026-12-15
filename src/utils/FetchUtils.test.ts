@@ -13,6 +13,7 @@ import {
 	ResponseError,
 	responseStatus,
 	sendFileFetchAPI,
+	sendKeepaliveAPI,
 	uploadFileFetchAPI,
 	wscApiVersionHeader
 } from './FetchUtils';
@@ -76,6 +77,30 @@ describe('FetchUtils', () => {
 		const reason = await fetchAPI('test', RequestType.GET).catch((error: unknown) => error);
 		expect(reason).toBeInstanceOf(ResponseError);
 		expect(responseStatus(reason)).toBe(404);
+	});
+
+	test('sendKeepaliveAPI posts JSON that outlives the page', async () => {
+		act(() => {
+			useStore.getState().setApiVersion('1.0.0');
+		});
+
+		await sendKeepaliveAPI('test', { events: [] });
+
+		expect(global.fetch).toHaveBeenCalledWith(defPath, {
+			method: RequestType.POST,
+			headers: expect.any(Headers),
+			body: JSON.stringify({ events: [] }),
+			keepalive: true
+		});
+		const [_, { headers }] = (global.fetch as Mock).mock.calls[0];
+		expect(headers.get('Content-Type')).toBe('application/json');
+		expect(headers.get(wscApiVersionHeader)).toBe('1.0.0');
+	});
+
+	test('sendKeepaliveAPI rejects with the response status', async () => {
+		(global.fetch as Mock).mockResolvedValue({ ok: false, status: 413 });
+		const reason = await sendKeepaliveAPI('test', {}).catch((error: unknown) => error);
+		expect(responseStatus(reason)).toBe(413);
 	});
 
 	test('responseStatus is undefined for an error without a response', () => {

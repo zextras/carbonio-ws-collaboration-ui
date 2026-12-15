@@ -25,6 +25,7 @@ import {
 	kickParticipant,
 	muteParticipant,
 	raiseHand,
+	sendMediaDiagnostics,
 	startMeeting,
 	startRecording,
 	stopMeeting,
@@ -42,7 +43,7 @@ import { MeetingType } from '../../types/network/models/meetingBeTypes';
 import { RoomType } from '../../types/store/RoomTypes';
 import { RootStore } from '../../types/store/StoreTypes';
 import { User, UserType } from '../../types/store/UserTypes';
-import { mockFetchAPI } from '../../utils/__mocks__/FetchUtils';
+import { mockFetchAPI, mockSendKeepaliveAPI } from '../../utils/__mocks__/FetchUtils';
 import { RequestType } from '../../utils/FetchUtils';
 
 const meetingMock = createMockMeeting();
@@ -513,6 +514,17 @@ describe('Meetings API', () => {
 			RequestType.GET
 		);
 		expect(connection).toStrictEqual(mediaConnection);
+	});
+
+	test('sendMediaDiagnostics posts the events to the media diagnostics of the meeting', async () => {
+		const events = [{ ts: 1, kind: 'heartbeat', data: { visibility: 'visible' } }];
+		await sendMediaDiagnostics(meetingMock.id, events);
+
+		expect(mockSendKeepaliveAPI).toHaveBeenCalledWith(
+			`meetings/${meetingMock.id}/media/diagnostics`,
+			{ events }
+		);
+		expect(mockFetchAPI).not.toHaveBeenCalled();
 	});
 
 	test('getScheduledMeetingName is called correctly', async () => {

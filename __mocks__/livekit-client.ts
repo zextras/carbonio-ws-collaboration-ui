@@ -12,12 +12,16 @@ export const {
 	ConnectionQuality,
 	ConnectionState,
 	DisconnectReason,
+	LogLevel,
+	MediaDeviceFailure,
 	RoomEvent,
 	ScreenSharePresets,
 	Track,
 	VideoPreset,
 	VideoPresets
 } = actual;
+
+export const setLogExtension = vi.fn();
 
 type Listener = (...args: unknown[]) => void;
 
@@ -264,6 +268,8 @@ type MockRoomOptions = {
 
 class MockLocalParticipant extends MockEmitter {
 	identity = '';
+
+	sid = 'PA_local';
 
 	readonly isLocal = true;
 
@@ -526,6 +532,8 @@ export class Room extends MockEmitter {
 		this.setConnectionState(actual.ConnectionState.Disconnected);
 		this.emit(actual.RoomEvent.Disconnected, actual.DisconnectReason.CLIENT_INITIATED);
 	});
+
+	getSid = vi.fn(async () => 'RM_room');
 
 	switchActiveDevice = vi.fn(async (kind: MediaDeviceKind, deviceId: string, exact = true) => {
 		const constraint = exact ? { exact: deviceId } : deviceId;

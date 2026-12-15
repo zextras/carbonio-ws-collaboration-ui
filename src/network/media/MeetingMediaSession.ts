@@ -28,6 +28,7 @@ import {
 	createBackgroundProcessor,
 	isBackgroundProcessor
 } from './backgroundProcessor';
+import MediaDiagnostics from './MediaDiagnostics';
 import RemoteAudioPlayer from './RemoteAudioPlayer';
 import { buildRoomOptions } from './roomOptions';
 import { fetchTurnIceServers } from './TurnCredentials';
@@ -110,6 +111,8 @@ export default class MeetingMediaSession {
 
 	private readonly audioPlayer = new RemoteAudioPlayer();
 
+	private readonly diagnostics: MediaDiagnostics;
+
 	private operations: Promise<unknown> = Promise.resolve();
 
 	private started = false;
@@ -175,6 +178,8 @@ export default class MeetingMediaSession {
 			.on(RoomEvent.ConnectionQualityChanged, this.onConnectionQualityChanged)
 			.on(RoomEvent.AudioPlaybackStatusChanged, this.onAudioPlaybackStatusChanged)
 			.on(RoomEvent.ActiveDeviceChanged, this.onActiveDeviceChanged);
+		this.diagnostics = new MediaDiagnostics(meetingId);
+		this.diagnostics.watch(this.room);
 		useStore.getState().initMeetingMedia(meetingId);
 	}
 
@@ -231,7 +236,8 @@ export default class MeetingMediaSession {
 			await this.room.connect(`wss://${window.location.host}${connection.path}`, connection.token, {
 				rtcConfig: { iceServers }
 			});
-		} catch {
+		} catch (reason) {
+			this.diagnostics.record('connectFailed', { error: reason, status: responseStatus(reason) });
 			this.scheduleRetry();
 		} finally {
 			this.establishing = false;
@@ -267,6 +273,7 @@ export default class MeetingMediaSession {
 		useStore.getState().setMediaConnectionState(this.meetingId, MediaConnectionState.RECONNECTING);
 		const delay = RETRY_DELAYS_MS[Math.min(this.retryAttempt, RETRY_DELAYS_MS.length - 1)];
 		this.retryAttempt += 1;
+		this.diagnostics.record('retryScheduled', { attempt: this.retryAttempt, delay });
 		this.retryTimer = setTimeout(() => {
 			this.retryTimer = undefined;
 			this.establish();
@@ -277,26 +284,41 @@ export default class MeetingMediaSession {
 		if (this.closed) return;
 		const epoch = this.connectionEpoch;
 		const failed =
-			(turnOff: () => void) =>
+			(source: Track.Source, turnOff: () => void) =>
 			(reason: unknown): void => {
 				if (this.closed) return;
 				console.warn(reason);
-				if (this.failsOnThisConnection(epoch)) turnOff();
+				const onThisConnection = this.failsOnThisConnection(epoch);
+				this.recordPublishFailure(source, reason, onThisConnection);
+				if (onThisConnection) turnOff();
 			};
 		await Promise.all([
 			this.publishMicrophone().catch(
-				failed(() => {
+				failed(Track.Source.Microphone, () => {
 					this.microphoneEnabled = false;
 				})
 			),
 			this.cameraEnabled
 				? this.enableCamera().catch(
-						failed(() => {
+						failed(Track.Source.Camera, () => {
 							this.cameraEnabled = false;
 						})
 					)
 				: undefined
 		]);
+	}
+
+	private recordPublishFailure(
+		source: Track.Source,
+		reason: unknown,
+		onThisConnection: boolean
+	): void {
+		this.diagnostics.record('publishFailed', {
+			source,
+			onThisConnection,
+			connectionState: this.room.state,
+			error: reason
+		});
 	}
 
 	private async publishMicrophone(): Promise<void> {
@@ -339,7 +361,9 @@ export default class MeetingMediaSession {
 			try {
 				await this.participant.setMicrophoneEnabled(true);
 			} catch (reason) {
-				if (!this.failsOnThisConnection(epoch)) return;
+				const onThisConnection = this.failsOnThisConnection(epoch);
+				this.recordPublishFailure(Track.Source.Microphone, reason, onThisConnection);
+				if (!onThisConnection) return;
 				this.microphoneEnabled = false;
 				throw reason;
 			}
@@ -379,7 +403,9 @@ export default class MeetingMediaSession {
 			try {
 				await this.enableCamera();
 			} catch (reason) {
-				if (!this.failsOnThisConnection(epoch)) return;
+				const onThisConnection = this.failsOnThisConnection(epoch);
+				this.recordPublishFailure(Track.Source.Camera, reason, onThisConnection);
+				if (!onThisConnection) return;
 				this.cameraEnabled = false;
 				throw reason;
 			}
@@ -426,11 +452,12 @@ export default class MeetingMediaSession {
 	startScreenShare(): Promise<void> {
 		return this.enqueue(async () => {
 			if (this.closed) return;
-			await this.participant.setScreenShareEnabled(
-				true,
-				SCREEN_SHARE_CAPTURE,
-				SCREEN_SHARE_PUBLISH
-			);
+			await this.participant
+				.setScreenShareEnabled(true, SCREEN_SHARE_CAPTURE, SCREEN_SHARE_PUBLISH)
+				.catch((reason) => {
+					this.recordPublishFailure(Track.Source.ScreenShare, reason, !this.closed);
+					throw reason;
+				});
 		});
 	}
 
@@ -475,6 +502,7 @@ export default class MeetingMediaSession {
 		this.watchStability(false);
 		this.setAudioUnlock(false);
 		this.room.removeAllListeners();
+		this.diagnostics.stop();
 		await this.room.disconnect(true).catch(() => undefined);
 	}
 
@@ -526,6 +554,7 @@ export default class MeetingMediaSession {
 	};
 
 	private end(reason: MediaEndReason): void {
+		this.diagnostics.record('mediaEnded', { reason });
 		useStore.getState().setMediaConnectionState(this.meetingId, MediaConnectionState.DISCONNECTED);
 		sendCustomEvent({
 			name: EventName.MEETING_MEDIA_ENDED,

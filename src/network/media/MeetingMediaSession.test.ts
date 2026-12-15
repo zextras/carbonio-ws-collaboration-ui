@@ -20,6 +20,7 @@ import {
 	Track
 } from 'livekit-client';
 import { noop, sum } from 'lodash';
+import { MockInstance } from 'vitest';
 
 import { backgroundAssetPaths } from './backgroundAssets';
 import { BLUR_RADIUS } from './backgroundProcessor';
@@ -56,6 +57,7 @@ import {
 import { AttributesList } from '../../types/store/SessionTypes';
 import { ResponseError } from '../../utils/FetchUtils';
 import * as MeetingsApi from '../apis/MeetingsApi';
+import { MediaDiagnosticEvent } from '../apis/MeetingsApi';
 
 const meetingId = 'meetingId';
 const myUserId = 'myUserId';
@@ -1364,6 +1366,101 @@ describe('MeetingMediaSession', () => {
 			await starting;
 			await vi.waitFor(() => expect(ownCallState()?.video).toBe(true));
 			expect(room.localParticipant.setCameraEnabled).toHaveBeenCalledOnce();
+		});
+	});
+
+	describe('Diagnostics', () => {
+		type DiagnosticsSpy = MockInstance<typeof MeetingsApi.sendMediaDiagnostics>;
+
+		const spyDiagnostics = (): DiagnosticsSpy =>
+			vi.spyOn(MeetingsApi, 'sendMediaDiagnostics').mockResolvedValue();
+
+		const recordedEvents = (send: DiagnosticsSpy): MediaDiagnosticEvent[] =>
+			send.mock.calls.flatMap(([, events]) => events);
+
+		const recordedEvent = (send: DiagnosticsSpy, kind: string): MediaDiagnosticEvent | undefined =>
+			recordedEvents(send).find((event) => event.kind === kind);
+
+		const closeSession = async (): Promise<void> => {
+			session!.dispose();
+			session = undefined;
+			await vi.advanceTimersByTimeAsync(0);
+		};
+
+		test('the session sends its connection and publications when it closes', async () => {
+			const send = spyDiagnostics();
+			await connectedSession({ enabled: true });
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Microphone)).toBeDefined());
+			await closeSession();
+			expect(send).toHaveBeenCalledWith(meetingId, expect.any(Array));
+			expect(recordedEvents(send).map(({ kind }) => kind)).toEqual(
+				expect.arrayContaining([
+					'session',
+					'connectionState',
+					'connected',
+					'localTrackPublished',
+					'stopped'
+				])
+			);
+			expect(recordedEvent(send, 'localTrackPublished')?.data).toEqual(
+				expect.objectContaining({ source: Track.Source.Microphone, muted: false })
+			);
+		});
+
+		test('a publish that fails while connected is recorded as a failure of this connection', async () => {
+			const send = spyDiagnostics();
+			const created = await connectedSession();
+			await vi.waitFor(() => expect(publishedTrack(Track.Source.Microphone)).toBeDefined());
+			room.localParticipant.publishTrack.mockRejectedValueOnce(new Error(controlledError));
+			await expect(created.startVideo()).rejects.toThrow(controlledError);
+			await closeSession();
+			expect(recordedEvent(send, 'publishFailed')?.data).toStrictEqual({
+				source: Track.Source.Camera,
+				onThisConnection: true,
+				connectionState: ConnectionState.Connected,
+				error: { name: 'Error', message: controlledError }
+			});
+		});
+
+		test('a failed connection attempt and its retry are recorded without the media token', async () => {
+			const send = spyDiagnostics();
+			getMediaConnection.mockRejectedValueOnce(new Error(`${controlledError}: 503`));
+			createSession().connect();
+			await vi.advanceTimersByTimeAsync(0);
+			await closeSession();
+			expect(recordedEvent(send, 'connectFailed')?.data).toStrictEqual({
+				error: { name: 'Error', message: `${controlledError}: 503` },
+				status: undefined
+			});
+			expect(recordedEvent(send, 'retryScheduled')?.data).toStrictEqual({
+				attempt: 1,
+				delay: RETRY_DELAYS_MS[0]
+			});
+			expect(JSON.stringify(recordedEvents(send))).not.toContain(mediaConnection.token);
+		});
+
+		test('the end of the media is recorded with its reason', async () => {
+			const send = spyDiagnostics();
+			await connectedSession();
+			room.loseConnection(DisconnectReason.PARTICIPANT_REMOVED);
+			await vi.advanceTimersByTimeAsync(0);
+			await closeSession();
+			expect(recordedEvent(send, 'disconnected')?.data).toStrictEqual({
+				reason: 'PARTICIPANT_REMOVED'
+			});
+			expect(recordedEvent(send, 'mediaEnded')?.data).toStrictEqual({
+				reason: MediaEndReason.KICKED
+			});
+		});
+
+		test('a closed session sends nothing more', async () => {
+			const send = spyDiagnostics();
+			await connectedSession();
+			await closeSession();
+			const sent = send.mock.calls.length;
+			await vi.advanceTimersByTimeAsync(60_000);
+			window.dispatchEvent(new Event('pagehide'));
+			expect(send).toHaveBeenCalledTimes(sent);
 		});
 	});
 
