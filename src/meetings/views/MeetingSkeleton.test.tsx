@@ -5,14 +5,23 @@
  */
 import React from 'react';
 
+import { BackgroundProcessor } from '@livekit/track-processors';
 import { act, screen, waitFor } from '@testing-library/react';
-import { UserEvent } from '@testing-library/user-event';
+import { PointerEventsCheckLevel, userEvent, UserEvent } from '@testing-library/user-event';
+import { AccountSettings } from '@zextras/carbonio-shell-ui';
+import { Track } from 'livekit-client';
 
 import MeetingSkeleton from './MeetingSkeleton';
 import { mockGoToInfoPage } from '../../hooks/__mocks__/useRouting';
 import * as api from '../../network/apis/MeetingsApi';
+import * as TurnCredentials from '../../network/media/TurnCredentials';
 import useStore from '../../store/Store';
-import { setMockCallState } from '../../tests/createLiveKitMock';
+import {
+	getMockRoom,
+	MockLiveKitRoom,
+	MockLocalTrack,
+	setMockCallState
+} from '../../tests/createLiveKitMock';
 import {
 	createMockAttributesList,
 	createMockMeeting,
@@ -24,10 +33,16 @@ import { routerContextSetup, setup } from '../../tests/test-utils';
 import { MeetingBe } from '../../types/network/models/meetingBeTypes';
 import { MemberBe, RoomBe } from '../../types/network/models/roomBeTypes';
 import { UserBe } from '../../types/network/models/userBeTypes';
-import { STREAM_TYPE, VirtualBackgroundType } from '../../types/store/ActiveMeetingTypes';
+import {
+	MeetingAccordionType,
+	STREAM_TYPE,
+	VirtualBackgroundType
+} from '../../types/store/ActiveMeetingTypes';
+import { MediaConnectionState } from '../../types/store/MeetingMediaTypes';
 import { MeetingParticipant } from '../../types/store/MeetingTypes';
 import { RoomType } from '../../types/store/RoomTypes';
 import { RootStore } from '../../types/store/StoreTypes';
+import { UserType } from '../../types/store/UserTypes';
 import { MEETINGS_ROUTES, PAGE_INFO_TYPE } from '../contexts/routerContext';
 
 const meetingActionBarLabel = 'meeting-action-bar';
@@ -213,5 +228,80 @@ describe('Virtual Background setup', () => {
 			store.setBackgroundImage(VirtualBackgroundType.NONE);
 		});
 		await waitFor(() => expect(setBackground).toHaveBeenLastCalledWith(VirtualBackgroundType.NONE));
+	});
+
+	const guestAttributes = {
+		carbonioWscShowMessageReads: 'TRUE',
+		carbonioWscMessageDeleteTimeLimit: '10m',
+		carbonioWscMessageEditTimeLimit: '10m'
+	} as AccountSettings['attrs'];
+
+	const publishedCamera = (mockRoom: MockLiveKitRoom): MockLocalTrack | undefined =>
+		mockRoom.localParticipant.getTrackPublication(Track.Source.Camera)?.track as
+			MockLocalTrack | undefined;
+
+	const joinWithCamera = async (
+		me: UserBe,
+		attributes: AccountSettings['attrs']
+	): Promise<{ user: UserEvent; mockRoom: MockLiveKitRoom }> => {
+		vi.spyOn(api, 'getMediaConnection').mockResolvedValue({
+			path: '/services/videoserver',
+			token: 'media-token'
+		});
+		vi.spyOn(TurnCredentials, 'fetchTurnIceServers').mockResolvedValue([]);
+		const store = useStore.getState();
+		store.setUserInfo([me, user2, user3]);
+		store.setLoginInfo({ id: me.id, name: me.name, userType: me.type });
+		store.addRooms([room]);
+		store.addMeetings([meeting]);
+		store.meetingConnection(meeting.id, { enabled: false }, { enabled: true, deviceId: 'videoId' });
+		store.setAttributes(attributes);
+		store.setMeetingSidebarStatus(MeetingAccordionType.VISUAL_EFFECTS, true);
+		const mediaSession = useStore.getState().activeMeeting?.mediaSession;
+		mediaSession?.connect();
+		const mockRoom = getMockRoom(mediaSession);
+		await waitFor(() =>
+			expect(useStore.getState().meetingMedia?.connectionState).toBe(MediaConnectionState.CONNECTED)
+		);
+		await waitFor(() => expect(publishedCamera(mockRoom)).toBeDefined());
+		routerContextSetup(<MeetingSkeleton />, {
+			route: MEETINGS_ROUTES.MEETING,
+			meetingId: meeting.id
+		});
+		await screen.findByTestId('meeting_sidebar');
+		// jsdom never ends the transition of the accordion Collapse, which keeps pointer-events: none
+		const user = userEvent.setup({
+			advanceTimers: vi.advanceTimersByTime,
+			pointerEventsCheck: PointerEventsCheckLevel.Never
+		});
+		return { user, mockRoom };
+	};
+
+	test('a guest who picks blur in the visual effects list gets the background on the camera', async () => {
+		const guest = createMockUser({ id: user1.id, name: 'guest', type: UserType.GUEST });
+		const { user, mockRoom } = await joinWithCamera(guest, guestAttributes);
+		await user.click(await screen.findByTestId(VirtualBackgroundType.BLUR));
+		const camera = publishedCamera(mockRoom)!;
+		await waitFor(() => expect(camera.setProcessor).toHaveBeenCalled());
+		expect(camera.getProcessor()).toBe(vi.mocked(BackgroundProcessor).mock.results[0].value);
+	});
+
+	test('a user with virtual backgrounds enabled who picks an image gets it on the camera', async () => {
+		const { user, mockRoom } = await joinWithCamera(user1, createMockAttributesList());
+		await user.click(await screen.findByTestId(VirtualBackgroundType.MOUNTAINS));
+		const camera = publishedCamera(mockRoom)!;
+		await waitFor(() => expect(camera.setProcessor).toHaveBeenCalled());
+		expect(BackgroundProcessor).toHaveBeenCalledWith(
+			expect.objectContaining({ mode: 'virtual-background' })
+		);
+	});
+
+	test('a user with virtual backgrounds disabled is not offered the visual effects', async () => {
+		const { mockRoom } = await joinWithCamera(
+			user1,
+			createMockAttributesList({ carbonioWscVirtualBackgroundEnabled: 'FALSE' })
+		);
+		expect(screen.queryByTestId('visualEffects-list')).not.toBeInTheDocument();
+		expect(publishedCamera(mockRoom)?.setProcessor).not.toHaveBeenCalled();
 	});
 });
