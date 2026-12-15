@@ -271,7 +271,7 @@ describe('PinMessage', () => {
 			});
 		});
 
-		it('on 2.0.0 shows the name and the icon only, without thumbnail, preview or download', async () => {
+		it('on 2.0.0 shows the thumbnail and the preview action like on 1.x', async () => {
 			useStore.getState().setApiVersion('2.0.0');
 			clearAfterPin();
 			const spyThumbnail = vi.spyOn(attachmentUtils, 'getAttachmentThumbnailURL');
@@ -280,9 +280,21 @@ describe('PinMessage', () => {
 			await user.click(screen.getByText(/show more/i));
 
 			expect(screen.getByText(attachment.name)).toBeVisible();
-			expect(screen.queryByTestId(EYE_ICON)).not.toBeInTheDocument();
-			expect(screen.queryByTestId('icon: DownloadOutline')).not.toBeInTheDocument();
-			expect(spyThumbnail).not.toHaveBeenCalled();
+			expect(screen.getByTestId(EYE_ICON)).toBeInTheDocument();
+			expect(spyThumbnail).toHaveBeenCalledWith(attachment.id, attachment.mimeType);
+		});
+
+		it('on 2.0.0 does not jump to a pin older than the floor, like on 1.x', async () => {
+			useStore.getState().setApiVersion('2.0.0');
+			clearAfterPin();
+			const pinned = buildPinned();
+			const { user } = setup(<PinMessage pinnedMessage={pinned} />);
+
+			await user.click(screen.getByTestId('pin-message'));
+
+			expect(
+				useStore.getState().activeConversations[oneToOneRoom.id]?.selectedPinnedMessage
+			).toBeUndefined();
 		});
 
 		it('on 2.0.0 keeps the thumbnail and the actions when the pin is newer than the floor', async () => {
