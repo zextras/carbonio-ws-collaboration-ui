@@ -15,6 +15,7 @@ import {
 	MeetingAccordionType,
 	MeetingViewType,
 	STREAM_TYPE,
+	Subscription,
 	TileData,
 	VirtualBackgroundType
 } from '../../types/store/ActiveMeetingTypes';
@@ -172,6 +173,11 @@ export const useActiveMeetingSlice: StateCreator<
 			false,
 			'AM/SET_VIEW_TYPE'
 		);
+	},
+	setUpdateSubscription: (meetingId: string, subscriptions: Subscription[]): void => {
+		const { activeMeeting } = get();
+		if (activeMeeting?.meetingId !== meetingId) return;
+		getRegisteredMediaSession(activeMeeting.mediaSessionId)?.setDesiredSubscriptions(subscriptions);
 	},
 	setIsCarouseVisible: (status: boolean): void => {
 		set(

@@ -58,6 +58,17 @@ describe('Active Meeting Slice', () => {
 			expect(useStore.getState().meetingMedia).toBeUndefined();
 		});
 
+		test('setUpdateSubscription forwards the visible tiles to the session of the current meeting', () => {
+			useStore.getState().meetingConnection(meetingId);
+			const session = getMediaSession(useStore.getState());
+			const spy = vi.spyOn(session!, 'setDesiredSubscriptions');
+			const tiles = [{ userId: 'userId', type: STREAM_TYPE.VIDEO }];
+			useStore.getState().setUpdateSubscription('otherMeetingId', tiles);
+			expect(spy).not.toHaveBeenCalled();
+			useStore.getState().setUpdateSubscription(meetingId, tiles);
+			expect(spy).toHaveBeenCalledWith(tiles);
+		});
+
 		test('meetingDisconnection of another meeting keeps the active session', () => {
 			useStore.getState().meetingConnection(meetingId);
 			const room = getMockRoom(getMediaSession(useStore.getState()));

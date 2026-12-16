@@ -29,7 +29,7 @@ import { fetchTurnIceServers } from './TurnCredentials';
 import { SOUND_NOTIFICATION_PARTICIPANT_THRESHOLD } from '../../constants/appConstants';
 import { EventName, sendCustomEvent } from '../../hooks/useEventListener';
 import useStore from '../../store/Store';
-import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
+import { STREAM_TYPE, Subscription } from '../../types/store/ActiveMeetingTypes';
 import {
 	MediaConnectionState,
 	MediaEndReason,
@@ -52,6 +52,8 @@ export const STABLE_CONNECTION_MS = 30_000;
 
 export const TURN_ATTEMPTS = 3;
 
+export const SUBSCRIPTION_RELEASE_DELAY_MS = 3_000;
+
 export const HAND_RAISED_AT_ATTRIBUTE = 'hand_raised_at';
 
 export const MODERATION_TOPIC = 'carbonio.moderation';
@@ -70,6 +72,8 @@ const SCREEN_SHARE_OPTIONS: TrackPublishOptions = {
 	source: Track.Source.ScreenShare,
 	simulcast: false
 };
+
+const subscriptionKey = ({ userId, type }: Subscription): string => `${userId}-${type}`;
 
 const streamTypeOf = (source: Track.Source): STREAM_TYPE | undefined => {
 	switch (source) {
@@ -154,6 +158,10 @@ export default class MeetingMediaSession {
 	private screenTrack: LocalVideoTrack | undefined;
 
 	private screenStream: MediaStream | undefined;
+
+	private readonly keptSubscriptions = new Set<string>();
+
+	private readonly releaseTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	constructor(
 		meetingId: string,
@@ -638,6 +646,7 @@ export default class MeetingMediaSession {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.clearSubscriptionTimers();
 		this.close();
 		this.audioPlayer.dispose();
 		this.micTrack?.stop();
@@ -740,18 +749,66 @@ export default class MeetingMediaSession {
 		if (type) {
 			useStore.getState().setMediaTrackMuted(this.meetingId, participant.identity, type, muted);
 		}
-		if (!participant.isLocal) this.applySubscription(publication as RemoteTrackPublication);
+		if (!participant.isLocal) {
+			this.applySubscription(publication as RemoteTrackPublication, participant.identity);
+		}
 		this.syncParticipant(participant);
 	}
 
-	private applySubscription(publication: RemoteTrackPublication): void {
-		const wanted = publication.source !== Track.Source.Microphone || !publication.isMuted;
+	setDesiredSubscriptions(subscriptions: Subscription[]): void {
+		if (this.disposed) return;
+		const desired = new Set(
+			subscriptions
+				.filter(
+					({ userId, type }) =>
+						userId !== this.myUserId && (type === STREAM_TYPE.VIDEO || type === STREAM_TYPE.SCREEN)
+				)
+				.map(subscriptionKey)
+		);
+		desired.forEach((key) => {
+			clearTimeout(this.releaseTimers.get(key));
+			this.releaseTimers.delete(key);
+			this.keptSubscriptions.add(key);
+		});
+		this.keptSubscriptions.forEach((key) => {
+			if (!desired.has(key) && !this.releaseTimers.has(key)) this.scheduleRelease(key);
+		});
+		this.applyAllSubscriptions();
+	}
+
+	private scheduleRelease(key: string): void {
+		this.releaseTimers.set(
+			key,
+			setTimeout(() => {
+				this.releaseTimers.delete(key);
+				this.keptSubscriptions.delete(key);
+				this.applyAllSubscriptions();
+			}, SUBSCRIPTION_RELEASE_DELAY_MS)
+		);
+	}
+
+	private clearSubscriptionTimers(): void {
+		this.releaseTimers.forEach((timer) => clearTimeout(timer));
+		this.releaseTimers.clear();
+	}
+
+	private isWanted(publication: RemoteTrackPublication, userId: string): boolean {
+		const type = streamTypeOf(publication.source);
+		if (publication.source === Track.Source.Microphone) return !publication.isMuted;
+		if (type === STREAM_TYPE.VIDEO || type === STREAM_TYPE.SCREEN) {
+			return this.keptSubscriptions.has(subscriptionKey({ userId, type }));
+		}
+		return true;
+	}
+
+	private applySubscription(publication: RemoteTrackPublication, userId: string): void {
+		const wanted = this.isWanted(publication, userId);
 		if (publication.isDesired !== wanted) publication.setSubscribed(wanted);
 	}
 
 	private applyParticipantSubscriptions(participant: RemoteParticipant): void {
 		participant.trackPublications.forEach((publication) =>
-			this.applySubscription(publication as RemoteTrackPublication)
+			this.applySubscription(publication as RemoteTrackPublication, participant.identity)
 		);
 	}
 
@@ -831,7 +888,7 @@ export default class MeetingMediaSession {
 		publication: RemoteTrackPublication,
 		participant: RemoteParticipant
 	): void => {
-		this.applySubscription(publication);
+		this.applySubscription(publication, participant.identity);
 		this.syncParticipant(participant);
 	};
 

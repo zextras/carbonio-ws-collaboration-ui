@@ -20,6 +20,7 @@ import MeetingMediaSession, {
 	MODERATION_TOPIC,
 	RETRY_DELAYS_MS,
 	STABLE_CONNECTION_MS,
+	SUBSCRIPTION_RELEASE_DELAY_MS,
 	TURN_ATTEMPTS
 } from './MeetingMediaSession';
 import { REMOTE_AUDIO_CONTAINER_ID } from './RemoteAudioPlayer';
@@ -39,7 +40,7 @@ import {
 	MockLocalTrack
 } from '../../tests/createLiveKitMock';
 import { mockPlayAudio } from '../../tests/setupTests';
-import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
+import { STREAM_TYPE, Subscription } from '../../types/store/ActiveMeetingTypes';
 import {
 	MediaConnectionState,
 	MediaEndReason,
@@ -674,7 +675,7 @@ describe('MeetingMediaSession', () => {
 			);
 		};
 
-		test('the publications present at connect follow the microphone mute state', async () => {
+		test('the publications present at connect follow the microphone mute state and the visible tiles', async () => {
 			createSession();
 			const unmuted = createMockPublication(Track.Source.Microphone);
 			const muted = createMockPublication(Track.Source.Microphone, true);
@@ -696,8 +697,8 @@ describe('MeetingMediaSession', () => {
 			expect([unmuted, muted, camera, screen, screenAudio].map(subscribed)).toEqual([
 				true,
 				false,
-				true,
-				true,
+				false,
+				false,
 				true
 			]);
 		});
@@ -721,6 +722,10 @@ describe('MeetingMediaSession', () => {
 		test('a camera or a screen share stays subscribed when it is muted', async () => {
 			await connectedSession();
 			const participant = createMockParticipant(remoteUserId);
+			session!.setDesiredSubscriptions([
+				{ userId: remoteUserId, type: STREAM_TYPE.VIDEO },
+				{ userId: remoteUserId, type: STREAM_TYPE.SCREEN }
+			]);
 			[Track.Source.Camera, Track.Source.ScreenShare, Track.Source.ScreenShareAudio].forEach(
 				(source) => {
 					const publication = createMockPublication(source);
@@ -753,7 +758,7 @@ describe('MeetingMediaSession', () => {
 				createMockParticipant(remoteUserId, false, { publications: [microphone, camera] })
 			);
 			expect(subscribed(microphone)).toBe(false);
-			expect(subscribed(camera)).toBe(true);
+			expect(subscribed(camera)).toBe(false);
 		});
 
 		test('the policy is applied again after a reconnection', async () => {
@@ -764,6 +769,7 @@ describe('MeetingMediaSession', () => {
 				remoteUserId,
 				createMockParticipant(remoteUserId, false, { publications: [microphone, camera] })
 			);
+			session!.setDesiredSubscriptions([{ userId: remoteUserId, type: STREAM_TYPE.VIDEO }]);
 			room.emit(RoomEvent.Reconnected);
 			expect([microphone, camera].map(subscribed)).toEqual([true, true]);
 			Object.assign(microphone, { isMuted: true, isDesired: true });
@@ -782,6 +788,146 @@ describe('MeetingMediaSession', () => {
 			room.emit(RoomEvent.Reconnected);
 			room.emit(RoomEvent.Reconnected);
 			expect(microphone.setSubscribed).toHaveBeenCalledTimes(1);
+		});
+
+		describe('Visible tiles', () => {
+			const otherUserId = 'otherUserId';
+			const video = (userId: string): Subscription => ({ userId, type: STREAM_TYPE.VIDEO });
+			const screen = (userId: string): Subscription => ({ userId, type: STREAM_TYPE.SCREEN });
+
+			const addRemote = (
+				userId: string,
+				sources: Track.Source[]
+			): ReturnType<typeof createMockPublication>[] => {
+				const publications = sources.map((source) => createMockPublication(source));
+				room.remoteParticipants.set(userId, createMockParticipant(userId, false, { publications }));
+				return publications;
+			};
+
+			test('a camera is not subscribed until its tile is visible', async () => {
+				await connectedSession();
+				const [camera] = addRemote(remoteUserId, [Track.Source.Camera]);
+				room.emit(RoomEvent.TrackPublished, camera, createMockParticipant(remoteUserId));
+				expect(subscribed(camera)).toBe(false);
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				expect(subscribed(camera)).toBe(true);
+			});
+
+			test('a hidden camera is unsubscribed only after the release delay', async () => {
+				await connectedSession();
+				const [camera, otherCamera] = [
+					...addRemote(remoteUserId, [Track.Source.Camera]),
+					...addRemote(otherUserId, [Track.Source.Camera])
+				];
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				session!.setDesiredSubscriptions([video(otherUserId)]);
+				expect(subscribed(otherCamera)).toBe(true);
+				expect(subscribed(camera)).toBe(true);
+				await vi.advanceTimersByTimeAsync(SUBSCRIPTION_RELEASE_DELAY_MS - 1);
+				expect(subscribed(camera)).toBe(true);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(subscribed(camera)).toBe(false);
+				expect(subscribed(otherCamera)).toBe(true);
+			});
+
+			test('a tile that is visible again before the delay keeps its subscription', async () => {
+				await connectedSession();
+				const [camera] = addRemote(remoteUserId, [Track.Source.Camera]);
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				session!.setDesiredSubscriptions([video(otherUserId)]);
+				await vi.advanceTimersByTimeAsync(SUBSCRIPTION_RELEASE_DELAY_MS - 1000);
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				await vi.advanceTimersByTimeAsync(SUBSCRIPTION_RELEASE_DELAY_MS * 2);
+				expect(subscribed(camera)).toBe(true);
+				expect(camera.setSubscribed).toHaveBeenCalledTimes(1);
+			});
+
+			test('screen share and camera of the same user are independent', async () => {
+				await connectedSession();
+				const [camera, screenShare] = addRemote(remoteUserId, [
+					Track.Source.Camera,
+					Track.Source.ScreenShare
+				]);
+				session!.setDesiredSubscriptions([screen(remoteUserId)]);
+				expect([camera, screenShare].map(subscribed)).toEqual([false, true]);
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				await vi.advanceTimersByTimeAsync(SUBSCRIPTION_RELEASE_DELAY_MS);
+				expect([camera, screenShare].map(subscribed)).toEqual([true, false]);
+			});
+
+			test('own tracks and audio entries are ignored', async () => {
+				await connectedSession();
+				const [microphone] = addRemote(remoteUserId, [Track.Source.Microphone]);
+				session!.setDesiredSubscriptions([
+					video(myUserId),
+					screen(myUserId),
+					{ userId: remoteUserId, type: STREAM_TYPE.AUDIO }
+				]);
+				await vi.advanceTimersByTimeAsync(SUBSCRIPTION_RELEASE_DELAY_MS);
+				expect(subscribed(microphone)).toBe(true);
+				const [ownCamera] = addRemote(myUserId, [Track.Source.Camera]);
+				session!.setDesiredSubscriptions([video(myUserId)]);
+				expect(subscribed(ownCamera)).toBe(false);
+			});
+
+			test('a camera published after the tile is visible is subscribed, then off and on again', async () => {
+				await connectedSession();
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				const participant = createMockParticipant(remoteUserId);
+				const first = createMockPublication(Track.Source.Camera);
+				room.emit(RoomEvent.TrackPublished, first, participant);
+				expect(subscribed(first)).toBe(true);
+				room.emit(RoomEvent.TrackUnpublished, first, participant);
+				const second = createMockPublication(Track.Source.Camera);
+				room.emit(RoomEvent.TrackPublished, second, participant);
+				expect(subscribed(second)).toBe(true);
+			});
+
+			test('a participant that joins with a camera follows the visible tiles', async () => {
+				await connectedSession();
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				const visible = createMockPublication(Track.Source.Camera);
+				const hidden = createMockPublication(Track.Source.Camera);
+				room.emit(
+					RoomEvent.ParticipantConnected,
+					createMockParticipant(remoteUserId, false, { publications: [visible] })
+				);
+				room.emit(
+					RoomEvent.ParticipantConnected,
+					createMockParticipant(otherUserId, false, { publications: [hidden] })
+				);
+				expect([visible, hidden].map(subscribed)).toEqual([true, false]);
+			});
+
+			test('the visible tiles are applied again after a reconnection', async () => {
+				await connectedSession();
+				const [camera] = addRemote(remoteUserId, [Track.Source.Camera]);
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				Object.assign(camera, { isDesired: false });
+				room.emit(RoomEvent.Reconnected);
+				expect(subscribed(camera)).toBe(true);
+			});
+
+			test('tiles requested before the connection are applied once connected', async () => {
+				createSession();
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				const [camera] = addRemote(remoteUserId, [Track.Source.Camera]);
+				session!.connect();
+				await vi.waitFor(() =>
+					expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED)
+				);
+				expect(subscribed(camera)).toBe(true);
+			});
+
+			test('the pending release is cancelled on dispose', async () => {
+				await connectedSession();
+				const [camera] = addRemote(remoteUserId, [Track.Source.Camera]);
+				session!.setDesiredSubscriptions([video(remoteUserId)]);
+				session!.setDesiredSubscriptions([video(otherUserId)]);
+				session!.dispose();
+				await vi.advanceTimersByTimeAsync(SUBSCRIPTION_RELEASE_DELAY_MS);
+				expect(camera.setSubscribed).toHaveBeenCalledTimes(1);
+			});
 		});
 	});
 
