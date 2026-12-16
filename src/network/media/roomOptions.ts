@@ -49,7 +49,6 @@ export const buildRoomOptions = (tiers: SimulcastTier[] | undefined): RoomOption
 			videoEncoding: top.encoding,
 			videoSimulcastLayers: lowerLayers,
 			screenShareEncoding: ScreenSharePresets.h1080fps15.encoding,
-			dtx: false,
 			red: false
 		}
 	};

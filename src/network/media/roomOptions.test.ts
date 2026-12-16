@@ -9,7 +9,7 @@ import { ScreenSharePresets } from 'livekit-client';
 import { buildRoomOptions, presetForHeight } from './roomOptions';
 
 describe('LiveKit room options', () => {
-	test('publishes VP8 simulcast without backup codec, RED and microphone DTX', () => {
+	test('publishes VP8 simulcast without backup codec and RED, keeping the microphone DTX default', () => {
 		const { publishDefaults, adaptiveStream, dynacast } = buildRoomOptions(undefined);
 		expect(adaptiveStream).toStrictEqual({ pixelDensity: 'screen' });
 		expect(dynacast).toBe(true);
@@ -19,7 +19,6 @@ describe('LiveKit room options', () => {
 				backupCodec: false,
 				simulcast: true,
 				red: false,
-				dtx: false,
 				screenShareEncoding: ScreenSharePresets.h1080fps15.encoding
 			})
 		);
