@@ -11,7 +11,7 @@ export const REMOTE_AUDIO_CONTAINER_ID = 'meeting-remote-audio';
 export default class RemoteAudioPlayer {
 	private container: HTMLDivElement | undefined;
 
-	private readonly tracks = new Set<RemoteTrack>();
+	private readonly elements = new Map<RemoteTrack, HTMLMediaElement>();
 
 	private getContainer(): HTMLDivElement {
 		if (!this.container) {
@@ -24,9 +24,9 @@ export default class RemoteAudioPlayer {
 	}
 
 	attach(userId: string, track: RemoteTrack): void {
-		if (this.tracks.has(track)) return;
-		this.tracks.add(track);
+		if (this.elements.has(track)) return;
 		const element = track.attach();
+		this.elements.set(track, element);
 		element.dataset.testid = 'remote_audio';
 		element.dataset.userId = userId;
 		element.dataset.source = track.source;
@@ -34,12 +34,16 @@ export default class RemoteAudioPlayer {
 	}
 
 	detach(track: RemoteTrack): void {
-		if (!this.tracks.delete(track)) return;
-		track.detach().forEach((element) => element.remove());
+		const element = this.elements.get(track);
+		if (!element) return;
+		this.elements.delete(track);
+		// livekit-client detaches the track itself before emitting TrackUnsubscribed
+		track.detach(element);
+		element.remove();
 	}
 
 	detachAll(): void {
-		this.tracks.forEach((track) => this.detach(track));
+		this.elements.forEach((_element, track) => this.detach(track));
 	}
 
 	dispose(): void {
