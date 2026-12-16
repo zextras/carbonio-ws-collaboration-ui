@@ -128,8 +128,17 @@ export const createMockLocalParticipant = (identity: string): Participant =>
 export const createMockPublication = (
 	source: Track.Source,
 	isMuted = false
-): RemoteTrackPublication & TrackPublication =>
-	({ source, isMuted }) as unknown as RemoteTrackPublication;
+): RemoteTrackPublication & TrackPublication => {
+	const publication = {
+		source,
+		isMuted,
+		isDesired: false,
+		setSubscribed: vi.fn((subscribed: boolean) => {
+			publication.isDesired = subscribed;
+		})
+	};
+	return publication as unknown as RemoteTrackPublication & TrackPublication;
+};
 
 export const setMockMediaConnectionState = (
 	meetingId: string,

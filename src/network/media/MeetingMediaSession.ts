@@ -169,12 +169,13 @@ export default class MeetingMediaSession {
 		);
 		this.room
 			.on(RoomEvent.ConnectionStateChanged, this.onConnectionStateChanged)
+			.on(RoomEvent.Reconnected, this.applyAllSubscriptions)
 			.on(RoomEvent.Disconnected, this.onDisconnected)
 			.on(RoomEvent.TrackSubscribed, this.onTrackSubscribed)
 			.on(RoomEvent.TrackUnsubscribed, this.onTrackUnsubscribed)
 			.on(RoomEvent.TrackMuted, this.onTrackMuted)
 			.on(RoomEvent.TrackUnmuted, this.onTrackUnmuted)
-			.on(RoomEvent.TrackPublished, this.onPublicationChanged)
+			.on(RoomEvent.TrackPublished, this.onTrackPublished)
 			.on(RoomEvent.TrackUnpublished, this.onPublicationChanged)
 			.on(RoomEvent.LocalTrackPublished, this.onPublicationChanged)
 			.on(RoomEvent.LocalTrackUnpublished, this.onPublicationChanged)
@@ -257,7 +258,8 @@ export default class MeetingMediaSession {
 				return;
 			}
 			await this.room.connect(`wss://${window.location.host}${connection.path}`, connection.token, {
-				rtcConfig: { iceServers }
+				rtcConfig: { iceServers },
+				autoSubscribe: false
 			});
 		} catch {
 			this.scheduleRetry();
@@ -657,6 +659,7 @@ export default class MeetingMediaSession {
 		const store = useStore.getState();
 		switch (state) {
 			case ConnectionState.Connected:
+				this.applyAllSubscriptions();
 				this.syncAllParticipants();
 				store.setMediaConnectionState(this.meetingId, MediaConnectionState.CONNECTED);
 				this.enqueue(() => this.publishLocalTracks());
@@ -737,8 +740,25 @@ export default class MeetingMediaSession {
 		if (type) {
 			useStore.getState().setMediaTrackMuted(this.meetingId, participant.identity, type, muted);
 		}
+		if (!participant.isLocal) this.applySubscription(publication as RemoteTrackPublication);
 		this.syncParticipant(participant);
 	}
+
+	private applySubscription(publication: RemoteTrackPublication): void {
+		const wanted = publication.source !== Track.Source.Microphone || !publication.isMuted;
+		if (publication.isDesired !== wanted) publication.setSubscribed(wanted);
+	}
+
+	private applyParticipantSubscriptions(participant: RemoteParticipant): void {
+		participant.trackPublications.forEach((publication) =>
+			this.applySubscription(publication as RemoteTrackPublication)
+		);
+	}
+
+	private readonly applyAllSubscriptions = (): void =>
+		this.room.remoteParticipants.forEach((participant) =>
+			this.applyParticipantSubscriptions(participant)
+		);
 
 	private readonly onTrackMuted = (publication: TrackPublication, participant: Participant): void =>
 		this.setPublicationMuted(publication, participant, true);
@@ -807,8 +827,18 @@ export default class MeetingMediaSession {
 		participant: Participant
 	): void => this.syncParticipant(participant);
 
-	private readonly onParticipantConnected = (participant: RemoteParticipant): void =>
+	private readonly onTrackPublished = (
+		publication: RemoteTrackPublication,
+		participant: RemoteParticipant
+	): void => {
+		this.applySubscription(publication);
+		this.syncParticipant(participant);
+	};
+
+	private readonly onParticipantConnected = (participant: RemoteParticipant): void => {
+		this.applyParticipantSubscriptions(participant);
 		this.syncParticipant(participant, false);
+	};
 
 	private readonly onParticipantAttributesChanged = (
 		_changed: Record<string, string>,

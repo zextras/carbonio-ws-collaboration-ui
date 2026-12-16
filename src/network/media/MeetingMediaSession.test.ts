@@ -153,7 +153,7 @@ describe('MeetingMediaSession', () => {
 			expect(room.connect).toHaveBeenCalledWith(
 				`wss://${host}${mediaConnection.path}`,
 				mediaConnection.token,
-				{ rtcConfig: { iceServers } }
+				{ rtcConfig: { iceServers }, autoSubscribe: false }
 			);
 		});
 
@@ -161,7 +161,8 @@ describe('MeetingMediaSession', () => {
 			vi.spyOn(TurnCredentials, 'fetchTurnIceServers').mockResolvedValue([]);
 			await connectedSession();
 			expect(room.connect).toHaveBeenCalledWith(expect.any(String), mediaConnection.token, {
-				rtcConfig: { iceServers: [] }
+				rtcConfig: { iceServers: [] },
+				autoSubscribe: false
 			});
 		});
 
@@ -181,7 +182,7 @@ describe('MeetingMediaSession', () => {
 			expect(room.connect).toHaveBeenCalledExactlyOnceWith(
 				expect.any(String),
 				mediaConnection.token,
-				{ rtcConfig: { iceServers } }
+				{ rtcConfig: { iceServers }, autoSubscribe: false }
 			);
 		});
 
@@ -202,7 +203,7 @@ describe('MeetingMediaSession', () => {
 			expect(room.connect).toHaveBeenCalledExactlyOnceWith(
 				expect.any(String),
 				mediaConnection.token,
-				{ rtcConfig: { iceServers: [] } }
+				{ rtcConfig: { iceServers: [] }, autoSubscribe: false }
 			);
 		});
 
@@ -654,6 +655,133 @@ describe('MeetingMediaSession', () => {
 			session?.dispose();
 			await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
 			expect(room.connect).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('Remote subscriptions', () => {
+		const subscribed = (publication: ReturnType<typeof createMockPublication>): boolean =>
+			(publication as unknown as { isDesired: boolean }).isDesired;
+
+		const setMuted = (
+			publication: ReturnType<typeof createMockPublication>,
+			muted: boolean
+		): void => {
+			Object.assign(publication, { isMuted: muted });
+			room.emit(
+				muted ? RoomEvent.TrackMuted : RoomEvent.TrackUnmuted,
+				publication,
+				createMockParticipant(remoteUserId)
+			);
+		};
+
+		test('the publications present at connect follow the microphone mute state', async () => {
+			createSession();
+			const unmuted = createMockPublication(Track.Source.Microphone);
+			const muted = createMockPublication(Track.Source.Microphone, true);
+			const camera = createMockPublication(Track.Source.Camera, true);
+			const screen = createMockPublication(Track.Source.ScreenShare);
+			const screenAudio = createMockPublication(Track.Source.ScreenShareAudio, true);
+			room.remoteParticipants.set(
+				'unmutedUserId',
+				createMockParticipant('unmutedUserId', false, { publications: [unmuted, camera] })
+			);
+			room.remoteParticipants.set(
+				remoteUserId,
+				createMockParticipant(remoteUserId, false, {
+					publications: [muted, screen, screenAudio]
+				})
+			);
+			session!.connect();
+			await vi.waitFor(() => expect(media()?.connectionState).toBe(MediaConnectionState.CONNECTED));
+			expect([unmuted, muted, camera, screen, screenAudio].map(subscribed)).toEqual([
+				true,
+				false,
+				true,
+				true,
+				true
+			]);
+		});
+
+		test('a muted microphone is unsubscribed and an unmuted one is subscribed again', async () => {
+			await connectedSession();
+			const microphone = createMockPublication(Track.Source.Microphone);
+			room.remoteParticipants.set(
+				remoteUserId,
+				createMockParticipant(remoteUserId, false, { publications: [microphone] })
+			);
+			setMuted(microphone, false);
+			expect(subscribed(microphone)).toBe(true);
+			setMuted(microphone, true);
+			expect(subscribed(microphone)).toBe(false);
+			setMuted(microphone, false);
+			expect(subscribed(microphone)).toBe(true);
+			expect(microphone.setSubscribed).toHaveBeenCalledTimes(3);
+		});
+
+		test('a camera or a screen share stays subscribed when it is muted', async () => {
+			await connectedSession();
+			const participant = createMockParticipant(remoteUserId);
+			[Track.Source.Camera, Track.Source.ScreenShare, Track.Source.ScreenShareAudio].forEach(
+				(source) => {
+					const publication = createMockPublication(source);
+					room.emit(RoomEvent.TrackPublished, publication, participant);
+					expect(subscribed(publication)).toBe(true);
+					Object.assign(publication, { isMuted: true });
+					room.emit(RoomEvent.TrackMuted, publication, participant);
+					expect(subscribed(publication)).toBe(true);
+				}
+			);
+		});
+
+		test('a published microphone is subscribed only while it is unmuted', async () => {
+			await connectedSession();
+			const participant = createMockParticipant(remoteUserId);
+			const unmuted = createMockPublication(Track.Source.Microphone);
+			const muted = createMockPublication(Track.Source.Microphone, true);
+			room.emit(RoomEvent.TrackPublished, unmuted, participant);
+			room.emit(RoomEvent.TrackPublished, muted, participant);
+			expect(subscribed(unmuted)).toBe(true);
+			expect(subscribed(muted)).toBe(false);
+		});
+
+		test('the publications of a participant that connects follow the same rule', async () => {
+			await connectedSession();
+			const microphone = createMockPublication(Track.Source.Microphone, true);
+			const camera = createMockPublication(Track.Source.Camera);
+			room.emit(
+				RoomEvent.ParticipantConnected,
+				createMockParticipant(remoteUserId, false, { publications: [microphone, camera] })
+			);
+			expect(subscribed(microphone)).toBe(false);
+			expect(subscribed(camera)).toBe(true);
+		});
+
+		test('the policy is applied again after a reconnection', async () => {
+			await connectedSession();
+			const microphone = createMockPublication(Track.Source.Microphone);
+			const camera = createMockPublication(Track.Source.Camera);
+			room.remoteParticipants.set(
+				remoteUserId,
+				createMockParticipant(remoteUserId, false, { publications: [microphone, camera] })
+			);
+			room.emit(RoomEvent.Reconnected);
+			expect([microphone, camera].map(subscribed)).toEqual([true, true]);
+			Object.assign(microphone, { isMuted: true, isDesired: true });
+			Object.assign(camera, { isDesired: false });
+			room.emit(RoomEvent.Reconnected);
+			expect([microphone, camera].map(subscribed)).toEqual([false, true]);
+		});
+
+		test('a settled publication is not subscribed again', async () => {
+			await connectedSession();
+			const microphone = createMockPublication(Track.Source.Microphone);
+			room.remoteParticipants.set(
+				remoteUserId,
+				createMockParticipant(remoteUserId, false, { publications: [microphone] })
+			);
+			room.emit(RoomEvent.Reconnected);
+			room.emit(RoomEvent.Reconnected);
+			expect(microphone.setSubscribed).toHaveBeenCalledTimes(1);
 		});
 	});
 
