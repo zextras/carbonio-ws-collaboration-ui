@@ -70,7 +70,6 @@ export class WebSocketClient {
 
 	_onOpen = (): void => {
 		wsDebug('...connected!');
-		this._reconnectionTime = 0;
 		// Start sending ping every n seconds
 		this._pingInterval = window.setInterval(() => {
 			// DEPRECATED: This function exists for backward compatibility with previous versions.
@@ -106,6 +105,10 @@ export class WebSocketClient {
 			if (event.type === WsEventType.PONG) {
 				this._disconnectionCheckFunction.cancel();
 			} else {
+				// The server announces the connection once the session is fully set up. A socket it
+				// closes right after opening (e.g. message broker unavailable) must not reset the
+				// backoff, or the client would reconnect at once, in a loop.
+				if (event.type === WsEventType.INITIALIZATION) this._reconnectionTime = 0;
 				wsEventsHandler(event);
 			}
 		}

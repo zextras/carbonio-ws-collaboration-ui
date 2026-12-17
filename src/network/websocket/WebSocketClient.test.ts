@@ -28,11 +28,10 @@ describe('WebSocketClient', () => {
 		expect(wsClient._webSocket).toBeUndefined();
 	});
 
-	test('onopen event is handled resetting reconnectionTine, setting ping and setting ws status into store', () => {
+	test('onopen event is handled setting ping and setting ws status into store', () => {
 		const wsClient = new WebSocketClient();
 		wsClient.connect();
 		wsClient._onOpen();
-		expect(wsClient._reconnectionTime).toBe(0);
 		expect(wsClient._pingInterval).toBeDefined();
 		expect(useStore.getState().connections.status.websocket).toBeTruthy();
 	});
@@ -59,6 +58,25 @@ describe('WebSocketClient', () => {
 		const message = { type: WsEventType.INITIALIZATION, queueId: 'queueId' };
 		wsClient._onMessage({ data: JSON.stringify(message) } as MessageEvent);
 		expect(useStore.getState().session.queueId).toBe('queueId');
+	});
+
+	test('WebsocketConnected resets the reconnection backoff', () => {
+		const wsClient = new WebSocketClient();
+		wsClient.connect();
+		wsClient._reconnectionTime = 40000;
+		const message = { type: WsEventType.INITIALIZATION, queueId: 'queueId' };
+		wsClient._onMessage({ data: JSON.stringify(message) } as MessageEvent);
+		expect(wsClient._reconnectionTime).toBe(0);
+	});
+
+	test('A socket closed by the server right after opening keeps the reconnection backoff', () => {
+		const wsClient = new WebSocketClient();
+		wsClient.connect();
+		wsClient._reconnectionTime = 40000;
+		wsClient._onOpen();
+		wsClient._onClose();
+		// Resetting on open would reconnect at once, in a loop, while the server keeps closing
+		expect(wsClient._reconnectionTime).toBeGreaterThanOrEqual(80000);
 	});
 
 	test('retryReconnection is called with exponential backoff', () => {
