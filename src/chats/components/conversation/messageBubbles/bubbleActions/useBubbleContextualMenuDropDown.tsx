@@ -17,6 +17,7 @@ import {
 import { size } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
+import useMessageNotDeletedSnackbar from '../../../../../hooks/useMessageNotDeletedSnackbar';
 import { usePinMessage } from '../../../../../hooks/usePinMessage';
 import usePreviewNavigation from '../../../../../hooks/usePreviewNavigation';
 import { deleteAttachment } from '../../../../../network';
@@ -102,6 +103,8 @@ const useBubbleContextualMenuDropDown = (
 		});
 	}, [createSnackbar, message.text, successfulCopySnackbar]);
 
+	const notifyMessageNotDeleted = useMessageNotDeletedSnackbar();
+
 	const editMessageAction = useCallback(() => {
 		setDraftMessage(message.roomId, message.text);
 		setReferenceMessage(message.roomId, {
@@ -114,14 +117,18 @@ const useBubbleContextualMenuDropDown = (
 	}, [message, setDraftMessage, setReferenceMessage]);
 
 	const deleteMessageAction = useCallback(() => {
+		const deleteMessage = (): Promise<void> =>
+			chatClient.sendChatMessageDeletion(message.roomId, message.stanzaId).then((deleted) => {
+				if (!deleted) notifyMessageNotDeleted();
+			});
 		if (message.attachment) {
 			deleteAttachment(message.attachment.id)
-				.then(() => chatClient.sendChatMessageDeletion(message.roomId, message.stanzaId))
+				.then(deleteMessage)
 				.catch((err) => console.error('deleteMessageAction: attachment deletion failed', err));
 		} else {
-			chatClient.sendChatMessageDeletion(message.roomId, message.stanzaId);
+			deleteMessage();
 		}
-	}, [message.stanzaId, message.attachment, message.roomId]);
+	}, [message.stanzaId, message.attachment, message.roomId, notifyMessageNotDeleted]);
 
 	const downloadAction = useCallback(() => {
 		if (message.attachment) {
