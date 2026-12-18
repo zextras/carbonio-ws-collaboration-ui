@@ -44,7 +44,7 @@ describe('useDeleteAttachment', () => {
 			successIds: ['att-id'],
 			failedIds: []
 		});
-		const spy = vi.spyOn(chatClient, 'sendChatMessageDeletion').mockImplementation(() => undefined);
+		const spy = vi.spyOn(chatClient, 'sendChatMessageDeletion').mockResolvedValue(true);
 		const { result } = renderHook(() => useDeleteAttachment(attachments), {
 			wrapper: ProvidersWrapper
 		});

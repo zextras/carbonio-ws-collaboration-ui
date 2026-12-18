@@ -964,6 +964,25 @@ describe('chatClient façade', () => {
 		});
 	});
 
+	it('resolves false when the server refuses the deletion, so the caller can tell the user', async () => {
+		useStore.getState().setApiVersion('2.0.0');
+		useStore.getState().setLoginInfo({ id: 'me', name: 'Me' });
+		vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		(global.fetch as Mock).mockImplementationOnce(() =>
+			Promise.resolve({
+				ok: false,
+				status: 403,
+				headers: { get: (): string | null => null },
+				json: (): Promise<unknown> => Promise.resolve(undefined)
+			})
+		);
+
+		const deleted = chatClient.sendChatMessageDeletion('room-del', 'msg-too-old');
+		await vi.advanceTimersByTimeAsync(0);
+
+		await expect(deleted).resolves.toBe(false);
+	});
+
 	it('reacts to a message through the SDK: PUT with the emoji in the body', async () => {
 		useStore.getState().setApiVersion('2.0.0');
 		mockJsonResponse(undefined);

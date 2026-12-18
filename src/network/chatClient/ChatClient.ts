@@ -36,7 +36,6 @@ export type ChatClient = Pick<
 	| 'connect'
 	| 'setOnline'
 	| 'features'
-	| 'sendChatMessageDeletion'
 	| 'sendChatMessageReaction'
 	| 'requestHistory'
 	| 'requestFullHistory'
@@ -62,6 +61,13 @@ export type ChatClient = Pick<
 	) => Promise<boolean>;
 	sendChatMessageEdit: (
 		...args: Parameters<typeof xmppClient.sendChatMessageEdit>
+	) => Promise<boolean>;
+	/**
+	 * Resolves false when the server refused the deletion (for example past the
+	 * delete time limit), so the caller can tell the user; v1 resolves true.
+	 */
+	sendChatMessageDeletion: (
+		...args: Parameters<typeof xmppClient.sendChatMessageDeletion>
 	) => Promise<boolean>;
 };
 
@@ -286,12 +292,16 @@ export const chatClient: ChatClient = {
 			// No optimistic write, v1 parity: the bubble updates on the
 			// MessageDeleted echo — the only confirmation path, since the 204
 			// carries no server timestamp to synthesize the fastening from.
-			wscSdk.deleteMessage(roomId, messageStanzaId).catch((err) => {
-				console.error('chatClient.sendChatMessageDeletion: message deletion failed', err);
-			});
-			return;
+			return wscSdk.deleteMessage(roomId, messageStanzaId).then(
+				() => true,
+				(err) => {
+					console.error('chatClient.sendChatMessageDeletion: message deletion failed', err);
+					return false;
+				}
+			);
 		}
 		xmppClient.sendChatMessageDeletion(roomId, messageStanzaId);
+		return Promise.resolve(true);
 	},
 	sendChatMessageReaction: (roomId, messageStanzaId, reaction) => {
 		if (isWscPure()) {
