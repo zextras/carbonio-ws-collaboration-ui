@@ -175,6 +175,8 @@ class XMPPConnection {
 	public disconnect(): void {
 		this.deliberateTeardown = true;
 		this.token = undefined;
+		// A request queued for the old backend must not be sent if this stack is booted again
+		this.requestsQueue = [];
 		this.connection.disconnect('Session closed');
 	}
 
