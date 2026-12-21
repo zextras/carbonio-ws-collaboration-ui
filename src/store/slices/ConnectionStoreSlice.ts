@@ -97,7 +97,12 @@ export const useConnectionsStoreSlice: StateCreator<
 				draft.chatsRegistry = {};
 				draft.activeConversations = mapValues(
 					draft.activeConversations,
-					(conversation) => pick(conversation, KEPT_ON_CATCH_UP) as ActiveConversation
+					(conversation, roomId) =>
+						({
+							...pick(conversation, KEPT_ON_CATCH_UP),
+							// A placeholder room does not exist on the server: it has no history to reload
+							...(draft.rooms[roomId]?.placeholder ? { isHistoryFullyLoaded: true } : {})
+						}) as ActiveConversation
 				);
 			}),
 			false,
