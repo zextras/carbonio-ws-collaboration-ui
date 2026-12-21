@@ -61,6 +61,13 @@ const shouldLoadMore = (
 	return session.source === 'chat' ? currentIndex <= 1 : currentIndex + 1 >= previewsLength - 1;
 };
 
+// The attachment call already told the outcome: the deletion of its message is only logged
+const deleteAttachmentMessage = (roomId: string, stanzaId: string): void => {
+	chatClient
+		.sendChatMessageDeletion(roomId, stanzaId)
+		.catch((err) => console.error('PreviewNavigationManager: message deletion failed', err));
+};
+
 const PreviewNavigationManager = (): React.JSX.Element | null => {
 	const [t] = useTranslation();
 	const successLabel = t('feedback.attachmentDeleted', 'Attachment deleted');
@@ -122,14 +129,7 @@ const PreviewNavigationManager = (): React.JSX.Element | null => {
 				}
 				removePreviewNavigationAttachment(target.id);
 				removeMediaGalleryAttachment(target.roomId, target.id);
-				if (target.stanzaId) {
-					// The attachment call already told the outcome: this one is only logged
-					chatClient
-						.sendChatMessageDeletion(target.roomId, target.stanzaId)
-						.catch((err) =>
-							console.error('PreviewNavigationManager: message deletion failed', err)
-						);
-				}
+				if (target.stanzaId) deleteAttachmentMessage(target.roomId, target.stanzaId);
 				showSnackbar('success', successLabel);
 			})
 			.catch(() => showSnackbar('error', errorLabel));
