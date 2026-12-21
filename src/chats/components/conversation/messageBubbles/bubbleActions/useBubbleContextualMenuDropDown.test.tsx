@@ -7,6 +7,7 @@
 import { screen, renderHook } from '@testing-library/react';
 
 import useBubbleContextualMenuDropDown from './useBubbleContextualMenuDropDown';
+import * as attachmentsApi from '../../../../../network/apis/AttachmentsApi';
 import { chatClient } from '../../../../../network/chatClient/ChatClient';
 import useStore from '../../../../../store/Store';
 import {
@@ -22,6 +23,7 @@ import { RoomType } from '../../../../../types/store/RoomTypes';
 import { RootStore } from '../../../../../types/store/StoreTypes';
 
 const iconArrowIosDownward = 'icon: ArrowIosDownward';
+const messageNotDeleted = 'Message not deleted';
 
 const mockedRoom: RoomBe = createMockRoom({
 	id: 'roomId',
@@ -231,7 +233,23 @@ describe('Bubble Contextual Menu - my messages', () => {
 
 		await user.click(screen.getByText(/Delete for all/i));
 
-		expect(await screen.findByText('Message not deleted')).toBeVisible();
+		expect(await screen.findByText(messageNotDeleted)).toBeVisible();
+	});
+
+	test('if the deletion of the attachment is refused, the user is told that the message was not deleted', async () => {
+		vi.spyOn(attachmentsApi, 'deleteAttachment').mockRejectedValue(new Error('refused'));
+		const { result } = renderHook(
+			() => useBubbleContextualMenuDropDown(attachmentMyTextMessage, true),
+			{
+				wrapper: ProvidersWrapper
+			}
+		);
+		const { user } = setup(result.current.MenuDropdown);
+		await user.click(screen.getByTestId(iconArrowIosDownward));
+
+		await user.click(screen.getByText(/Delete for all/i));
+
+		expect(await screen.findByText(messageNotDeleted)).toBeVisible();
 	});
 
 	test('if the deletion rejects, the user is told that the message was not deleted', async () => {
@@ -247,7 +265,7 @@ describe('Bubble Contextual Menu - my messages', () => {
 
 		await user.click(screen.getByText(/Delete for all/i));
 
-		expect(await screen.findByText('Message not deleted')).toBeVisible();
+		expect(await screen.findByText(messageNotDeleted)).toBeVisible();
 	});
 
 	test('if that message is being edited, the delete for all action should not be present', async () => {

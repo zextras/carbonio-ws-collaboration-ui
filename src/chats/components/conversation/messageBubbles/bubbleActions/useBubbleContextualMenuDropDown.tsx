@@ -124,9 +124,7 @@ const useBubbleContextualMenuDropDown = (
 			}, notifyMessageNotDeleted);
 		};
 		if (message.attachment) {
-			deleteAttachment(message.attachment.id)
-				.then(deleteMessage)
-				.catch((err) => console.error('deleteMessageAction: attachment deletion failed', err));
+			deleteAttachment(message.attachment.id).then(deleteMessage, notifyMessageNotDeleted);
 		} else {
 			deleteMessage();
 		}
