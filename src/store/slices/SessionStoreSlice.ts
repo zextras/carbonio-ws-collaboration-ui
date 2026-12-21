@@ -131,7 +131,7 @@ export const useSessionStoreSlice: StateCreator<
 		// untouched and the ChatExporter MAM loop is never constructed; the
 		// outcome of the download goes back to the caller.
 		if (roomId && isWscPure()) {
-			return chatClient.requestFullHistory(roomId);
+			return chatClient.exportChat(roomId);
 		}
 		set(
 			produce((draft: RootStore) => {

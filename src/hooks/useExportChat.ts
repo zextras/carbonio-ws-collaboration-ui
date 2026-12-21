@@ -23,16 +23,18 @@ const useExportChat = (): ((roomId: string) => void) => {
 
 	return useCallback(
 		(roomId: string): void => {
+			const notifyExportFailed = (): void => {
+				createSnackbar({
+					key: new Date().toLocaleString(),
+					severity: 'error',
+					label: errorLabel,
+					hideButton: true
+				});
+			};
+			// An export that rejects has failed too
 			Promise.resolve(setChatExporting(roomId)).then((exported) => {
-				if (exported === false) {
-					createSnackbar({
-						key: new Date().toLocaleString(),
-						severity: 'error',
-						label: errorLabel,
-						hideButton: true
-					});
-				}
-			});
+				if (exported === false) notifyExportFailed();
+			}, notifyExportFailed);
 		},
 		[createSnackbar, errorLabel, setChatExporting]
 	);

@@ -216,7 +216,7 @@ describe('SessionStoreSlice tests', () => {
 
 			test('Export delegates to the façade download without touching the state', () => {
 				useStore.getState().setApiVersion('2.0.0');
-				const spy = vi.spyOn(chatClient, 'requestFullHistory').mockImplementation(() => undefined);
+				const spy = vi.spyOn(chatClient, 'exportChat').mockResolvedValue(true);
 
 				useStore.getState().setChatExporting(roomId);
 
