@@ -16,8 +16,6 @@ import BubbleFooter from './BubbleFooter';
 import BubbleHeader from './BubbleHeader';
 import useDarkReader from '../../../../hooks/useDarkReader';
 import useMessage from '../../../../hooks/useMessage';
-import { getIsBeforeClearedAt } from '../../../../store/selectors/RoomsSelectors';
-import { getIsWscPure } from '../../../../store/selectors/SessionSelectors';
 import { getUserName, getUserSelector } from '../../../../store/selectors/UsersSelectors';
 import useStore from '../../../../store/Store';
 import { MessageType, TextMessage } from '../../../../types/store/ChatsRegistryTypes';
@@ -61,11 +59,6 @@ const RepliedTextMessageSectionView: FC<RepliedTextMessageSectionViewProps> = ({
 	const replyUserInfo = useStore((store) => getUserSelector(store, repliedMessage.from));
 	const senderIdentifier = useStore((store) => getUserName(store, repliedMessage.from));
 	const userColor = useMemo(() => calculateAvatarColor(senderIdentifier), [senderIdentifier]);
-	// A reply can quote a message older than the cleared history, like a pin
-	const attachmentBelowFloor = useStore(
-		(store) =>
-			getIsWscPure(store) && getIsBeforeClearedAt(store, repliedMessage.roomId, repliedMessage.date)
-	);
 
 	const { darkReaderMode } = useDarkReader();
 
@@ -154,7 +147,6 @@ const RepliedTextMessageSectionView: FC<RepliedTextMessageSectionViewProps> = ({
 							attachment={repliedMessage.attachment}
 							roomId={repliedMessage.roomId}
 							messageDate={repliedMessage.date}
-							belowVisibilityFloor={attachmentBelowFloor}
 						/>
 					</Row>
 				)}

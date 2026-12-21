@@ -29,7 +29,7 @@ import {
 	getIsPinnedMessageSelected
 } from '../../../store/selectors/ActiveConversationsSelectors';
 import { getIsBeforeClearedAt } from '../../../store/selectors/RoomsSelectors';
-import { getIsWscPure, getUserId } from '../../../store/selectors/SessionSelectors';
+import { getUserId } from '../../../store/selectors/SessionSelectors';
 import { getUserName } from '../../../store/selectors/UsersSelectors';
 import useStore from '../../../store/Store';
 import { AttachmentMessageType, TextMessage } from '../../../types/store/ChatsRegistryTypes';
@@ -78,14 +78,12 @@ const ExpandedMessageWithThumbnail = ({
 	attachment,
 	messageText,
 	roomId,
-	messageDate,
-	belowVisibilityFloor
+	messageDate
 }: {
 	attachment: AttachmentMessageType;
 	messageText: string;
 	roomId: string;
 	messageDate: number;
-	belowVisibilityFloor: boolean;
 }): React.JSX.Element => (
 	<Container gap={'0.5rem'} crossAlignment="flex-start">
 		<RoundedRow
@@ -95,12 +93,7 @@ const ExpandedMessageWithThumbnail = ({
 			width={'fill'}
 			mainAlignment="flex-start"
 		>
-			<AttachmentSmallView
-				attachment={attachment}
-				roomId={roomId}
-				messageDate={messageDate}
-				belowVisibilityFloor={belowVisibilityFloor}
-			/>
+			<AttachmentSmallView attachment={attachment} roomId={roomId} messageDate={messageDate} />
 			<Text overflow="break-word" color={'gray1'} size="small">
 				{attachment.name}
 			</Text>
@@ -120,7 +113,6 @@ export const PinMessage = ({ pinnedMessage }: PinMessageProps): React.JSX.Elemen
 	const { avatarColor } = useAvatarUtilities(pinnedMessage.from);
 	const { pinAction, canMessageBePinned } = usePinMessage(pinnedMessage);
 	const loggedUserId = useStore(getUserId);
-	const isWscPure = useStore(getIsWscPure);
 	const isBeforeClearedAt = useStore((store) =>
 		getIsBeforeClearedAt(store, pinnedMessage.roomId, pinnedMessage.date)
 	);
@@ -192,7 +184,6 @@ export const PinMessage = ({ pinnedMessage }: PinMessageProps): React.JSX.Elemen
 					messageText={pinnedMessage.text}
 					roomId={pinnedMessage.roomId}
 					messageDate={pinnedMessage.date}
-					belowVisibilityFloor={isWscPure && !isClickable}
 				/>
 			);
 		}
@@ -205,7 +196,7 @@ export const PinMessage = ({ pinnedMessage }: PinMessageProps): React.JSX.Elemen
 				</TextExpanded>
 			</Container>
 		);
-	}, [pinnedMessage, isWscPure, isClickable]);
+	}, [pinnedMessage]);
 
 	if (isExpanded) {
 		return (
