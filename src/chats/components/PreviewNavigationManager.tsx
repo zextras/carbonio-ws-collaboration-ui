@@ -123,7 +123,12 @@ const PreviewNavigationManager = (): React.JSX.Element | null => {
 				removePreviewNavigationAttachment(target.id);
 				removeMediaGalleryAttachment(target.roomId, target.id);
 				if (target.stanzaId) {
-					chatClient.sendChatMessageDeletion(target.roomId, target.stanzaId);
+					// The attachment call already told the outcome: this one is only logged
+					chatClient
+						.sendChatMessageDeletion(target.roomId, target.stanzaId)
+						.catch((err) =>
+							console.error('PreviewNavigationManager: message deletion failed', err)
+						);
 				}
 				showSnackbar('success', successLabel);
 			})

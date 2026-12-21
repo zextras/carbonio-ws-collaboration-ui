@@ -76,7 +76,10 @@ const useDeleteAttachment = (
 					if (failedIds.has(attachment.id)) return;
 					removeMediaGalleryAttachment(roomId, attachment.id);
 					if (attachment.stanzaId) {
-						chatClient.sendChatMessageDeletion(roomId, attachment.stanzaId);
+						// The attachment call already told the outcome: this one is only logged
+						chatClient
+							.sendChatMessageDeletion(roomId, attachment.stanzaId)
+							.catch((err) => console.error('useDeleteAttachment: message deletion failed', err));
 					}
 				});
 				showSnackbar(
