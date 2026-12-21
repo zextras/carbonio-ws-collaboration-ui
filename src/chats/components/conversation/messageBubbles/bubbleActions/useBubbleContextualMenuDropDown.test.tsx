@@ -7,6 +7,7 @@
 import { screen, renderHook } from '@testing-library/react';
 
 import useBubbleContextualMenuDropDown from './useBubbleContextualMenuDropDown';
+import { chatClient } from '../../../../../network/chatClient/ChatClient';
 import useStore from '../../../../../store/Store';
 import {
 	createMockAttributesList,
@@ -215,6 +216,38 @@ describe('Bubble Contextual Menu - my messages', () => {
 			expect(downloadAction).not.toBeInTheDocument();
 			expect(previewAction).not.toBeInTheDocument();
 		}
+	});
+
+	test('if the server refuses the deletion, the user is told that the message was not deleted', async () => {
+		vi.spyOn(chatClient, 'sendChatMessageDeletion').mockResolvedValue(false);
+		const { result } = renderHook(
+			() => useBubbleContextualMenuDropDown(simpleMyTextMessage, true),
+			{
+				wrapper: ProvidersWrapper
+			}
+		);
+		const { user } = setup(result.current.MenuDropdown);
+		await user.click(screen.getByTestId(iconArrowIosDownward));
+
+		await user.click(screen.getByText(/Delete for all/i));
+
+		expect(await screen.findByText('Message not deleted')).toBeVisible();
+	});
+
+	test('if the deletion rejects, the user is told that the message was not deleted', async () => {
+		vi.spyOn(chatClient, 'sendChatMessageDeletion').mockRejectedValue(new Error('rejected'));
+		const { result } = renderHook(
+			() => useBubbleContextualMenuDropDown(simpleMyTextMessage, true),
+			{
+				wrapper: ProvidersWrapper
+			}
+		);
+		const { user } = setup(result.current.MenuDropdown);
+		await user.click(screen.getByTestId(iconArrowIosDownward));
+
+		await user.click(screen.getByText(/Delete for all/i));
+
+		expect(await screen.findByText('Message not deleted')).toBeVisible();
 	});
 
 	test('if that message is being edited, the delete for all action should not be present', async () => {

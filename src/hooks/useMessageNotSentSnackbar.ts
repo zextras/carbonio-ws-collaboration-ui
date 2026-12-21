@@ -9,7 +9,7 @@ import { useCallback } from 'react';
 import { CreateSnackbarFn, useSnackbar } from '@zextras/carbonio-design-system';
 import { useTranslation } from 'react-i18next';
 
-/** The snackbar shown wherever a text, reply, edit or quick message could not be sent. */
+/** The snackbar shown wherever a text, reply or quick message could not be sent. */
 const useMessageNotSentSnackbar = (): (() => void) => {
 	const [t] = useTranslation();
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
