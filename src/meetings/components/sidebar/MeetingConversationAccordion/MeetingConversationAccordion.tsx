@@ -27,6 +27,7 @@ import papyrus from '../../../../chats/assets/papyrus.png';
 import Chat from '../../../../chats/components/conversation/Chat';
 import { PinMessage } from '../../../../chats/components/conversation/PinMessage';
 import useDarkReader from '../../../../hooks/useDarkReader';
+import useExportChat from '../../../../hooks/useExportChat';
 import { clearRoomHistory } from '../../../../network';
 import { getPinnedMessage } from '../../../../store/selectors/ActiveConversationsSelectors';
 import { getMeetingChatVisibility } from '../../../../store/selectors/ActiveMeetingSelectors';
@@ -79,7 +80,7 @@ const MeetingConversationAccordion: FC<MeetingConversationAccordionProps> = ({ r
 	const { createModal, closeModal } = useModal();
 	const createSnackbar = useSnackbar();
 	const version = useStore.getState().session.apiVersion;
-	const setChatExporting = useStore((store) => store.setChatExporting);
+	const exportChat = useExportChat();
 	const messages = useStore((state) => state.chatsRegistry[roomId]?.messages ?? EMPTY_MESSAGES);
 	const iAmOwner = useStore((state) => getOwnershipOfTheRoom(state, roomId));
 	const extendChatLabel = t('meeting.extendChat', 'Extend chat');
@@ -314,7 +315,7 @@ const MeetingConversationAccordion: FC<MeetingConversationAccordionProps> = ({ r
 					/>
 					<Button
 						label={t('action.exportMessages', 'Export messages')}
-						onClick={() => setChatExporting(roomId)}
+						onClick={() => exportChat(roomId)}
 						icon="Copy"
 						iconPlacement="left"
 					/>

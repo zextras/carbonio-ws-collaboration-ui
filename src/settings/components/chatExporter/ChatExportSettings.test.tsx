@@ -121,5 +121,18 @@ describe('ChatExportSettings test', () => {
 			// No exporting state is set in WSC-pure mode, so the spinner never appears
 			expect(useStore.getState().session.chatExporting).toBeUndefined();
 		});
+
+		test('An export that fails tells the user', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			vi.mocked(downloadChatExport).mockRejectedValue(new Error('export failed'));
+			useStore.getState().setApiVersion('2.0.0');
+			useStore.getState().addRooms([room]);
+			const { user } = setup(<ChatExportSettings />);
+			await user.click(screen.getByText(room.name!));
+
+			await user.click(screen.getByRole('button'));
+
+			expect(await screen.findByText('Something went wrong. Please retry')).toBeVisible();
+		});
 	});
 });

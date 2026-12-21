@@ -38,7 +38,6 @@ export type ChatClient = Pick<
 	| 'features'
 	| 'sendChatMessageReaction'
 	| 'requestHistory'
-	| 'requestFullHistory'
 	| 'fullTextSearch'
 	| 'requestMessageResultHistoryToId'
 	| 'requestMessageToForward'
@@ -54,6 +53,10 @@ export type ChatClient = Pick<
 	 * give the text back; v1 resolves true, the XMPP connection queues it.
 	 */
 	sendChatMessage: (...args: Parameters<typeof xmppClient.sendChatMessage>) => Promise<boolean>;
+	/** v2 resolves false when the export could not be downloaded; v1 returns nothing. */
+	requestFullHistory: (
+		...args: Parameters<typeof xmppClient.requestFullHistory>
+	) => Promise<boolean> | void;
 	/** v2 resolves false when no marker request was made or it failed; v1 returns nothing. */
 	readMessage: (...args: Parameters<typeof xmppClient.readMessage>) => Promise<boolean> | void;
 	sendChatMessageReply: (
@@ -372,17 +375,19 @@ export const chatClient: ChatClient = {
 	},
 	requestFullHistory: (...args) => {
 		if (isWscPure()) {
-			// The export is a server-streamed download (GET …/messages/export,
-			// clearedAt honored server-side): the browser owns progress and
-			// completion, so the ChatExporter MAM loop dies and the `from`
-			// pagination cursor has no v2 meaning.
+			// The export is one server-side file (GET …/messages/export, clearedAt
+			// honored server-side), fetched whole and then saved: the ChatExporter
+			// MAM loop dies and the `from` pagination cursor has no v2 meaning.
 			const [roomId] = args;
-			downloadChatExport(roomId).catch((err) => {
-				console.error('chatClient.requestFullHistory: chat export download failed', err);
-			});
-			return;
+			return downloadChatExport(roomId).then(
+				() => true,
+				(err) => {
+					console.error('chatClient.requestFullHistory: chat export download failed', err);
+					return false;
+				}
+			);
 		}
-		xmppClient.requestFullHistory(...args);
+		return xmppClient.requestFullHistory(...args);
 	},
 	fullTextSearch: (roomId, text) => {
 		if (isWscPure()) {

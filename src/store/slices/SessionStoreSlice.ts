@@ -125,14 +125,13 @@ export const useSessionStoreSlice: StateCreator<
 			'SESSION/SET_CUSTOM_LOGO'
 		);
 	},
-	setChatExporting: (roomId?: string): void => {
-		// WSC-pure: the export is a direct server-streamed download — there is
-		// no client-side history accumulation, so there is no long-running task
-		// to track and no spinner to show. The chatExporting state stays
-		// untouched and the ChatExporter MAM loop is never constructed.
+	setChatExporting: (roomId?: string): Promise<boolean> | void => {
+		// WSC-pure: the export is one file downloaded from the server — there is
+		// no client-side history accumulation. The chatExporting state stays
+		// untouched and the ChatExporter MAM loop is never constructed; the
+		// outcome of the download goes back to the caller.
 		if (roomId && isWscPure()) {
-			chatClient.requestFullHistory(roomId);
-			return;
+			return chatClient.requestFullHistory(roomId);
 		}
 		set(
 			produce((draft: RootStore) => {
@@ -149,6 +148,7 @@ export const useSessionStoreSlice: StateCreator<
 			false,
 			'SESSION/SET_CHAT_EXPORTING'
 		);
+		return undefined;
 	},
 	setChatExportStatus: (status: ExportStatus): void => {
 		set(
