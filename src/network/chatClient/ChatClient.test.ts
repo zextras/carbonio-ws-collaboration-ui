@@ -42,6 +42,7 @@ import { wscSdk } from '../sdk/wscSdk';
 import { wsClient } from '../websocket/WebSocketClient';
 import { wsChatEventsRouter } from '../websocket/wsChatEventsRouter';
 import { wsGeneralEventsHandler } from '../websocket/wsGeneralEventsHandler';
+import { catchUpChatState } from '../websocket/wsReconnectionHandler';
 import { xmppClient } from '../xmpp/XMPPClient';
 
 // The DOM download side is unit-tested in chatExportDownload.test.ts
@@ -479,6 +480,37 @@ describe('chatClient façade', () => {
 		expect((global.fetch as Mock).mock.calls[0]?.[0]).toBe(
 			'/services/chats/rooms/room-po/timeline?limit=50'
 		);
+	});
+
+	it('drops a history page that answers after the catch-up emptied the store', async () => {
+		const staleRoomId = 'room-stale';
+		useStore.getState().setApiVersion('2.0.0');
+		useStore.getState().addRooms([createMockRoom({ id: staleRoomId, createdAt: JULY_FIRST })]);
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		vi.spyOn(wscSdk, 'fetchInbox').mockResolvedValue(undefined);
+		mockJsonResponse(
+			buildTimelineResponse(
+				[
+					buildMessageTimelineItem(
+						buildWireMessage({
+							id: 'msg-stale',
+							roomId: staleRoomId,
+							senderId: 'user-2',
+							text: 'ciao',
+							createdAt: AUG_FIRST_MORNING
+						})
+					)
+				],
+				{ hasMoreBefore: true }
+			)
+		);
+
+		chatClient.requestHistory(staleRoomId, Date.parse(AUG_FIRST_LATE_MORNING));
+		catchUpChatState();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(useStore.getState().chatsRegistry[staleRoomId]?.messages ?? []).toEqual([]);
+		expect(errorSpy).not.toHaveBeenCalled();
 	});
 
 	it('logs a failing history page and enables the loader again after a pause', async () => {

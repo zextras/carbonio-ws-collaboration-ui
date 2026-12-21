@@ -9,6 +9,7 @@ import useStore from '../../store/Store';
 import { getToken } from '../apis/InfoApi';
 import { isWscPure } from '../chatClient/ChatClient';
 import { markChatStack } from '../chatClient/chatStack';
+import { dropHistoryInFlight } from '../chatClient/historyRequests';
 import {
 	cancelBootInbox,
 	onFirstWebsocketConnected,
@@ -33,6 +34,7 @@ export function catchUpChatState(): void {
 		return;
 	}
 	cancelBootInbox();
+	dropHistoryInFlight();
 	useStore.getState().resetChatData();
 	wscSdk.retryPendingSends();
 	refreshInboxInBackground('catchUpChatState: inbox refresh failed');

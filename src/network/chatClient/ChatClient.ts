@@ -11,6 +11,7 @@ import { downloadChatExport } from './chatExportDownload';
 import { markChatStack } from './chatStack';
 import { findPinnedMessageContent } from './findPinnedMessageContent';
 import { findRepliedMessage } from './findRepliedMessage';
+import { historySignal, isAbortError } from './historyRequests';
 import { scheduleBootInbox } from './inboxRefresh';
 import { getMyLastReaction } from '../../store/selectors/ChatsRegistrySelectors';
 import { getIsWscPure } from '../../store/selectors/SessionSelectors';
@@ -201,11 +202,23 @@ async function loadHistoryToMessageViaSdk(roomId: string, stanzaId: string): Pro
 		}
 		await wscSdk.fetchTimeline(roomId, {
 			...(oldest ? { before: oldest.date, beforeId: oldest.id } : {}),
-			...(notBefore ? { notBefore } : {})
+			...(notBefore ? { notBefore } : {}),
+			signal: historySignal()
 		});
 		await loadPage({ oldestId: oldest?.id });
 	};
 	await loadPage();
+}
+
+function onHistoryPageFailed(roomId: string, err: unknown): void {
+	// Dropped by a catch-up, which has already enabled the loader again
+	if (isAbortError(err)) return;
+	console.error('chatClient.requestHistory: timeline hydration failed', err);
+	// Otherwise older history could never be loaded again in this room
+	setTimeout(
+		() => useStore.getState().setHistoryLoadDisabled(roomId, false),
+		HISTORY_RETRY_DELAY_MS
+	);
 }
 
 export const chatClient: ChatClient = {
@@ -357,17 +370,11 @@ export const chatClient: ChatClient = {
 					// Composite cursor only when the anchor is a message already in store
 					...(oldest?.date === endHistory ? { beforeId: oldest.id } : {}),
 					...(quantity === undefined ? {} : { limit: quantity }),
-					...(lowerBound ? { notBefore: dateToTimestamp(lowerBound) } : {})
+					...(lowerBound ? { notBefore: dateToTimestamp(lowerBound) } : {}),
+					signal: historySignal()
 				})
 				.then(() => useStore.getState().setHistoryLoadDisabled(roomId, false))
-				.catch((err) => {
-					console.error('chatClient.requestHistory: timeline hydration failed', err);
-					// Otherwise older history could never be loaded again in this room
-					setTimeout(
-						() => useStore.getState().setHistoryLoadDisabled(roomId, false),
-						HISTORY_RETRY_DELAY_MS
-					);
-				});
+				.catch((err) => onHistoryPageFailed(roomId, err));
 			return;
 		}
 		xmppClient.requestHistory(...args);
