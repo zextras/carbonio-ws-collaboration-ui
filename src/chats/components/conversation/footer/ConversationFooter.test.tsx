@@ -385,7 +385,7 @@ describe('ConversationFooter', () => {
 		expect(screen.getByText('Reply to yourself')).toBeVisible();
 	});
 
-	test('An edit that cannot be sent goes back to the composer with its quote', async () => {
+	test('An edit that cannot be sent goes back to the composer with its quote and a snackbar says it was not edited', async () => {
 		const store = useStore.getState();
 		vi.spyOn(chatClient, 'sendChatMessageEdit').mockResolvedValue(false);
 		store.updateHistory(mockedRoom.id, [mockedMessage]);
@@ -401,7 +401,8 @@ describe('ConversationFooter', () => {
 		await user.type(textArea, 'edit not sent');
 		await user.click(screen.getByTestId(iconNavigator2));
 
-		expect(await screen.findByText(messageNotSentLabel)).toBeVisible();
+		expect(await screen.findByText('Message not edited')).toBeVisible();
+		expect(screen.queryByText(messageNotSentLabel)).not.toBeInTheDocument();
 		expect(textArea).toHaveValue('edit not sent');
 		expect(screen.getByText('Edit your message')).toBeVisible();
 	});

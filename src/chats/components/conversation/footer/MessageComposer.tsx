@@ -33,6 +33,7 @@ import MessageArea from './MessageArea';
 import { IME_LANGUAGES, MESSAGE_CHAR_LIMIT } from '../../../../constants/messageConstants';
 import useLoadFiles from '../../../../hooks/useLoadFiles';
 import useMessage from '../../../../hooks/useMessage';
+import useMessageNotEditedSnackbar from '../../../../hooks/useMessageNotEditedSnackbar';
 import useMessageNotSentSnackbar from '../../../../hooks/useMessageNotSentSnackbar';
 import { addRoomAttachment } from '../../../../network';
 import { chatClient } from '../../../../network/chatClient/ChatClient';
@@ -129,6 +130,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 
 	const createSnackbar: CreateSnackbarFn = useSnackbar();
 	const notifyMessageNotSent = useMessageNotSentSnackbar();
+	const notifyMessageNotEdited = useMessageNotEditedSnackbar();
 
 	const messageInputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -155,7 +157,12 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 	// Like a failed upload, an unsent message goes back to the composer, with the quote of a
 	// reply, unless something else has been written in the meantime
 	const restoreIfUnsent = useCallback(
-		(sending: Promise<boolean>, message: string, reference?: ReferenceMessage): void => {
+		(
+			sending: Promise<boolean>,
+			message: string,
+			reference?: ReferenceMessage,
+			notifyUnsent: () => void = notifyMessageNotSent
+		): void => {
 			const restore = (sent: boolean): void => {
 				if (sent) return;
 				const state = useStore.getState();
@@ -166,7 +173,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 						setReferenceMessage(draftRoomId, reference);
 					}
 				}
-				notifyMessageNotSent();
+				notifyUnsent();
 			};
 			// A send that rejects is unsent too
 			sending.then(restore, () => restore(false));
@@ -353,7 +360,8 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 								completeReferenceMessage?.editedStanzaId ?? referenceMessage.stanzaId
 							),
 							message,
-							referenceMessage
+							referenceMessage,
+							notifyMessageNotEdited
 						);
 						unsetReferenceMessage(roomId);
 					} else {
@@ -366,7 +374,7 @@ const MessageComposer: React.FC<ConversationMessageComposerProps> = ({
 				}
 			}
 		},
-		[restoreIfUnsent, roomId, unsetReferenceMessage]
+		[notifyMessageNotEdited, restoreIfUnsent, roomId, unsetReferenceMessage]
 	);
 
 	const sendMessage = useCallback((): void => {
