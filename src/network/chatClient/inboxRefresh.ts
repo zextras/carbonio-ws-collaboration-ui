@@ -17,6 +17,8 @@ const countsAsUnread = (row: { roomId: string; from: string; date: number }): bo
 
 export const BOOT_INBOX_TIMEOUT_MS = 5000;
 export const MAX_CHAIN_WAIT_MS = 30000;
+// How long to wait before each new request of an inbox that failed
+export const INBOX_RETRY_DELAYS_MS = [2000, 5000, 15000];
 
 const BOOT_ERROR = 'chatClient.connect: inbox hydration failed';
 
@@ -25,6 +27,7 @@ type BootState = 'idle' | 'waiting' | 'loaded';
 let lastRefresh: Promise<void> | undefined;
 let bootState: BootState = 'idle';
 let bootTimer: ReturnType<typeof setTimeout> | undefined;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 const waitAtMost = (previous: Promise<void>, ms: number): Promise<void> =>
 	new Promise<void>((resolve) => {
@@ -39,7 +42,9 @@ const waitAtMost = (previous: Promise<void>, ms: number): Promise<void> =>
 let startedRefreshes = 0;
 let newestSettledRefresh = 0;
 
-export function refreshInboxSerialized(errorMessage: string): Promise<void> {
+export function refreshInboxSerialized(errorMessage: string, failedAttempts = 0): Promise<void> {
+	// Any new refresh takes the place of the one waiting to be asked again
+	clearTimeout(retryTimer);
 	const run = async (): Promise<void> => {
 		startedRefreshes += 1;
 		const order = startedRefreshes;
@@ -47,6 +52,13 @@ export function refreshInboxSerialized(errorMessage: string): Promise<void> {
 			await wscSdk.fetchInbox({ countsAsUnread });
 		} catch (err) {
 			console.error(errorMessage, err);
+			// Without the inbox the list has no last messages and no unread counts: ask again
+			const retryDelay = INBOX_RETRY_DELAYS_MS[failedAttempts];
+			if (retryDelay !== undefined && order === startedRefreshes) {
+				retryTimer = setTimeout(() => {
+					refreshInboxSerialized(errorMessage, failedAttempts + 1).catch(() => undefined);
+				}, retryDelay);
+			}
 		}
 		// A refresh started after the wait cap can end before this one, whose older answer has
 		// just overwritten the newer unread counts and markers: ask for them again
@@ -89,5 +101,6 @@ export function onFirstWebsocketConnected(): boolean {
 
 export function cancelBootInbox(): void {
 	clearTimeout(bootTimer);
+	clearTimeout(retryTimer);
 	bootState = 'idle';
 }

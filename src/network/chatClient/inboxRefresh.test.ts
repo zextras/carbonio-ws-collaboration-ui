@@ -4,7 +4,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { MAX_CHAIN_WAIT_MS, refreshInboxSerialized } from './inboxRefresh';
+import {
+	cancelBootInbox,
+	INBOX_RETRY_DELAYS_MS,
+	MAX_CHAIN_WAIT_MS,
+	refreshInboxSerialized
+} from './inboxRefresh';
 import { wscSdk } from '../sdk/wscSdk';
 
 describe('refreshInboxSerialized', () => {
@@ -84,5 +89,76 @@ describe('refreshInboxSerialized', () => {
 		resolveSlow?.();
 		await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
 		vi.useRealTimers();
+	});
+
+	describe('a refresh that fails', () => {
+		const totalDelay = INBOX_RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+			vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		});
+
+		afterEach(() => {
+			cancelBootInbox();
+			vi.useRealTimers();
+		});
+
+		test('is asked again after the first delay', async () => {
+			const spy = vi
+				.spyOn(wscSdk, 'fetchInbox')
+				.mockRejectedValueOnce(new Error('down'))
+				.mockResolvedValue(undefined);
+
+			await refreshInboxSerialized('failed');
+			expect(spy).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(INBOX_RETRY_DELAYS_MS[0]);
+			expect(spy).toHaveBeenCalledTimes(2);
+		});
+
+		test('is not asked again once it has succeeded', async () => {
+			const spy = vi
+				.spyOn(wscSdk, 'fetchInbox')
+				.mockRejectedValueOnce(new Error('down'))
+				.mockResolvedValue(undefined);
+
+			await refreshInboxSerialized('failed');
+			await vi.advanceTimersByTimeAsync(totalDelay * 2);
+
+			expect(spy).toHaveBeenCalledTimes(2);
+		});
+
+		test('is given up after the last delay', async () => {
+			const spy = vi.spyOn(wscSdk, 'fetchInbox').mockRejectedValue(new Error('down'));
+
+			await refreshInboxSerialized('failed');
+			await vi.advanceTimersByTimeAsync(totalDelay * 2);
+
+			expect(spy).toHaveBeenCalledTimes(1 + INBOX_RETRY_DELAYS_MS.length);
+		});
+
+		test('is not asked again after the session has ended', async () => {
+			const spy = vi.spyOn(wscSdk, 'fetchInbox').mockRejectedValue(new Error('down'));
+
+			await refreshInboxSerialized('failed');
+			cancelBootInbox();
+			await vi.advanceTimersByTimeAsync(totalDelay * 2);
+
+			expect(spy).toHaveBeenCalledTimes(1);
+		});
+
+		test('is not asked again when a newer refresh has taken its place', async () => {
+			const spy = vi
+				.spyOn(wscSdk, 'fetchInbox')
+				.mockRejectedValueOnce(new Error('down'))
+				.mockResolvedValue(undefined);
+
+			await refreshInboxSerialized('failed');
+			await refreshInboxSerialized('failed');
+			await vi.advanceTimersByTimeAsync(totalDelay * 2);
+
+			expect(spy).toHaveBeenCalledTimes(2);
+		});
 	});
 });
