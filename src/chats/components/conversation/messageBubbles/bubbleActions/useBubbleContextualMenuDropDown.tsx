@@ -117,10 +117,12 @@ const useBubbleContextualMenuDropDown = (
 	}, [message, setDraftMessage, setReferenceMessage]);
 
 	const deleteMessageAction = useCallback(() => {
-		const deleteMessage = (): Promise<void> =>
+		// A deletion that rejects is not deleted too
+		const deleteMessage = (): void => {
 			chatClient.sendChatMessageDeletion(message.roomId, message.stanzaId).then((deleted) => {
 				if (!deleted) notifyMessageNotDeleted();
-			});
+			}, notifyMessageNotDeleted);
+		};
 		if (message.attachment) {
 			deleteAttachment(message.attachment.id)
 				.then(deleteMessage)

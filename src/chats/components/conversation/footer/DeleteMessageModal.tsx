@@ -37,9 +37,10 @@ const DeleteMessageModal: FC<DeleteMessageModalProps> = ({ roomId, open, setModa
 
 	const deleteMessage = useCallback(() => {
 		if (referenceMessage) {
+			// A deletion that rejects is not deleted too
 			chatClient.sendChatMessageDeletion(roomId, referenceMessage.stanzaId).then((deleted) => {
 				if (!deleted) notifyMessageNotDeleted();
-			});
+			}, notifyMessageNotDeleted);
 		}
 		onClose();
 	}, [notifyMessageNotDeleted, onClose, referenceMessage, roomId]);
