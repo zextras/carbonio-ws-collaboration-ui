@@ -23,17 +23,17 @@ import ForwardInfo from './messageBubbles/ForwardInfo';
 import MarkdownMessage from './messageBubbles/MarkdownMessage';
 import useAvatarUtilities from '../../../hooks/useAvatarUtilities';
 import { usePinMessage } from '../../../hooks/usePinMessage';
-import { xmppClient } from '../../../network/xmpp/XMPPClient';
+import { chatClient } from '../../../network/chatClient/ChatClient';
 import {
 	getIsMessageSelectedAlreadyStored,
 	getIsPinnedMessageSelected
 } from '../../../store/selectors/ActiveConversationsSelectors';
+import { getIsBeforeClearedAt } from '../../../store/selectors/RoomsSelectors';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
 import { getUserName } from '../../../store/selectors/UsersSelectors';
 import useStore from '../../../store/Store';
 import { AttachmentMessageType, TextMessage } from '../../../types/store/ChatsRegistryTypes';
 import { getPinAttachmentColor, getPinAttachmentIcon } from '../../../utils/attachmentUtils';
-import { dateToTimestamp } from '../../../utils/dateUtils';
 import { scrollToMessage } from '../../../utils/scrollUtils';
 
 interface PinMessageProps {
@@ -113,7 +113,9 @@ export const PinMessage = ({ pinnedMessage }: PinMessageProps): React.JSX.Elemen
 	const { avatarColor } = useAvatarUtilities(pinnedMessage.from);
 	const { pinAction, canMessageBePinned } = usePinMessage(pinnedMessage);
 	const loggedUserId = useStore(getUserId);
-	const clearedAt = useStore((store) => store.rooms[pinnedMessage.roomId].userSettings?.clearedAt);
+	const isBeforeClearedAt = useStore((store) =>
+		getIsBeforeClearedAt(store, pinnedMessage.roomId, pinnedMessage.date)
+	);
 
 	const isMessageSelected = useStore((state) =>
 		getIsPinnedMessageSelected(state, pinnedMessage.roomId, pinnedMessage.stanzaId)
@@ -136,10 +138,7 @@ export const PinMessage = ({ pinnedMessage }: PinMessageProps): React.JSX.Elemen
 		setIsExpanded((prev) => !prev);
 	}, []);
 
-	const isClickable = useMemo(
-		() => !clearedAt || pinnedMessage.date > dateToTimestamp(clearedAt),
-		[clearedAt, pinnedMessage.date]
-	);
+	const isClickable = !isBeforeClearedAt;
 
 	const goToPinMessage = useCallback(() => {
 		if (!isClickable) return;
@@ -150,12 +149,13 @@ export const PinMessage = ({ pinnedMessage }: PinMessageProps): React.JSX.Elemen
 		}, 5000);
 
 		if (!isMessageInStore && !isMessageSelected) {
-			xmppClient
+			chatClient
 				.requestMessageResultHistoryToId(pinnedMessage.roomId, pinnedMessage.stanzaId)
 				.then(() => {
 					scrollToMessage(pinnedMessage.id);
 					useStore.getState().setScrollPosition(pinnedMessage.roomId, pinnedMessage.id);
-				});
+				})
+				.catch((err) => console.error('PinMessage: history to the pinned message failed', err));
 		} else {
 			scrollToMessage(pinnedMessage.id);
 		}

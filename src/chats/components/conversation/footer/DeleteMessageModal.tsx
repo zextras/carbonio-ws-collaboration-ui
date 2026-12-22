@@ -9,7 +9,8 @@ import React, { FC, useCallback } from 'react';
 import { Container, Modal, Text } from '@zextras/carbonio-design-system';
 import { useTranslation } from 'react-i18next';
 
-import { xmppClient } from '../../../../network/xmpp/XMPPClient';
+import useMessageNotDeletedSnackbar from '../../../../hooks/useMessageNotDeletedSnackbar';
+import { chatClient } from '../../../../network/chatClient/ChatClient';
 import { getReferenceMessage } from '../../../../store/selectors/ActiveConversationsSelectors';
 import useStore from '../../../../store/Store';
 
@@ -32,13 +33,17 @@ const DeleteMessageModal: FC<DeleteMessageModalProps> = ({ roomId, open, setModa
 	const closeLabel = t('action.close', 'Close');
 
 	const onClose = useCallback(() => setModalStatus(false), [setModalStatus]);
+	const notifyMessageNotDeleted = useMessageNotDeletedSnackbar();
 
 	const deleteMessage = useCallback(() => {
 		if (referenceMessage) {
-			xmppClient.sendChatMessageDeletion(roomId, referenceMessage.stanzaId);
+			// A deletion that rejects is not deleted too
+			chatClient.sendChatMessageDeletion(roomId, referenceMessage.stanzaId).then((deleted) => {
+				if (!deleted) notifyMessageNotDeleted();
+			}, notifyMessageNotDeleted);
 		}
 		onClose();
-	}, [onClose, referenceMessage, roomId]);
+	}, [notifyMessageNotDeleted, onClose, referenceMessage, roomId]);
 
 	return (
 		<Modal

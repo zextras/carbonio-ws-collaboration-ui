@@ -17,7 +17,8 @@ export type SessionStoreSlice = {
 	setQueueId: (queueId: string) => void;
 	setSelectedRoom: (roomId?: string) => void;
 	setCustomLogo: (logo: string) => void;
-	setChatExporting: (roomId?: string) => void;
+	/** On a 2.0.0 backend resolves false when the export could not be downloaded. */
+	setChatExporting: (roomId?: string) => Promise<boolean> | void;
 	setChatExportStatus: (status: ExportStatus) => void;
 	setApiVersion: (apiVersion: Version) => void;
 	setSupportedVersions: (versions: Version[]) => void;

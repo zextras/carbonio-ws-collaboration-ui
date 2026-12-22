@@ -35,6 +35,9 @@ importers:
       '@zextras/carbonio-ui-soap-lib':
         specifier: 1.3.3
         version: 1.3.3
+      '@zextras/carbonio-ws-collaboration-ui-sdk':
+        specifier: 0.8.6
+        version: 0.8.6
       emoji-mart:
         specifier: 5.6.0
         version: 5.6.0
@@ -2271,6 +2274,10 @@ packages:
 
   '@zextras/carbonio-ui-soap-lib@1.3.3':
     resolution: {integrity: sha512-o/ijfdP0ka2M28ZRrH/cbwNB0AYMDHCNazv1Y1anR8U1/bqzD6xQ/GT1Ynwb/mMmzfMPhv7KuiZSSPxC8QJfBA==}
+
+  '@zextras/carbonio-ws-collaboration-ui-sdk@0.8.6':
+    resolution: {integrity: sha512-EEDnSnxhuSIiFLDJNGE+PN1SJQUGXofl5STsPgVQch+0w1ACvr7kAxo4QFYRmwn+DBU9AZ4vL2Kwlel7MJHOUg==}
+    engines: {node: '>=22'}
 
   abab@2.0.6:
     resolution: {integrity: sha512-j2afSsaIENvHZN2B8GOpF566vZ5WVk5opAiMTvWgaQT8DkbOqsTfvNAvHoRGU2zzP8cPoqys+xHTRDWW8L+/BA==}
@@ -9037,6 +9044,8 @@ snapshots:
     dependencies:
       '@types/ua-parser-js': 0.7.39
       ua-parser-js: 1.0.41
+
+  '@zextras/carbonio-ws-collaboration-ui-sdk@0.8.6': {}
 
   abab@2.0.6: {}
 
