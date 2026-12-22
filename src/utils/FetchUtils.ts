@@ -35,6 +35,16 @@ export const buildQueryString = (
 
 const MAX_VERSION_MISMATCH_RETRIES = 3;
 
+type HttpStatusError = Error & { status: number };
+
+const httpStatusError = (status: number): HttpStatusError =>
+	Object.assign(new Error('status ko'), { status });
+
+export const getHttpStatus = (error: unknown): number | undefined =>
+	error instanceof Error && typeof (error as Partial<HttpStatusError>).status === 'number'
+		? (error as HttpStatusError).status
+		: undefined;
+
 const buildHeaders = (): Headers => {
 	const headers = new Headers();
 	const { queueId, apiVersion } = useStore.getState().session;
@@ -58,7 +68,7 @@ const handleResponse = async (response: Response): Promise<any> => {
 				return Promise.reject(new Error('version_mismatch'));
 			}
 		}
-		return Promise.reject(new Error('status ko'));
+		return Promise.reject(httpStatusError(response.status));
 	}
 
 	const contentType = response.headers.get(contentTypeHeader);

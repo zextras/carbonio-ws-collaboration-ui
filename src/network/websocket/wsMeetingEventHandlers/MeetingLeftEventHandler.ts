@@ -12,6 +12,7 @@ import {
 } from '../../../types/network/websocket/wsMeetingEvents';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
 import { isMeetingActive, isMyId } from '../eventHandlersUtilities';
+import { meetingSessionGuard } from '../meetingSessionGuard';
 
 export const meetingLeftEventHandler = (event: MeetingLeftEvent): void => {
 	const state = useStore.getState();
@@ -21,8 +22,12 @@ export const meetingLeftEventHandler = (event: MeetingLeftEvent): void => {
 	}
 
 	if (isMeetingActive(event.meetingId)) {
-		if (event.reason === MeetingLeftReason.KICKED && isMyId(event.userId)) {
-			sendCustomEvent({ name: EventName.MEETING_PARTICIPANT_KICKED, data: event });
+		if (isMyId(event.userId)) {
+			if (event.reason === MeetingLeftReason.KICKED) {
+				sendCustomEvent({ name: EventName.MEETING_PARTICIPANT_KICKED, data: event });
+			} else {
+				meetingSessionGuard.verifyMembership(event.meetingId);
+			}
 		}
 		// Update subscription manager
 		state.setDeleteSubscription(event.meetingId, event.userId, [
