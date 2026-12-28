@@ -59,7 +59,9 @@ const MessageReferenceDisplayed: React.FC<MessageReferenceDisplayedProps> = ({
 	const unsetReferenceMessage = useStore((store) => store.unsetReferenceMessage);
 	const isUserGuest = useStore((store) => getIsUserGuest(store, referenceMessage.senderId));
 
-	const message = useMessage(referenceMessage.roomId, referenceMessage.messageId) as TextMessage;
+	// Undefined while the history reloads after a reconnection: the reference itself survives it
+	const message = useMessage(referenceMessage.roomId, referenceMessage.messageId) as
+		TextMessage | undefined;
 
 	const { avatarColor } = useAvatarUtilities(referenceMessage.senderId);
 
@@ -84,14 +86,14 @@ const MessageReferenceDisplayed: React.FC<MessageReferenceDisplayedProps> = ({
 	]);
 
 	const textMessage = useMemo(() => {
-		if (message.attachment) {
+		if (message?.attachment) {
 			//  Always display text (even if it's empty) when editing an attachment description
 			if (referenceMessage.actionType === 'edit') {
 				return message.text;
 			}
 			return message.text !== '' ? message.text : message.attachment.name;
 		}
-		return message.text;
+		return message?.text ?? '';
 	}, [message, referenceMessage.actionType]);
 
 	const previewURL = useMemo(() => {

@@ -16,7 +16,7 @@ import { DeleteAttachmentModal } from './infoPanel/mediaGallery/DeleteAttachment
 import { buildAttachmentForwardMessages } from './infoPanel/mediaGallery/useAttachmentForward';
 import { PREVIEW_NAVIGATION_PAGE_SIZE } from '../../hooks/usePreviewNavigation';
 import { bulkDeleteRoomAttachments, getRoomAttachments } from '../../network';
-import { xmppClient } from '../../network/xmpp/XMPPClient';
+import { chatClient } from '../../network/chatClient/ChatClient';
 import {
 	getPreviewNavigationActive,
 	getPreviewNavigationOpenTargetId
@@ -59,6 +59,13 @@ const shouldLoadMore = (
 	// that's the right edge; for chat (rendered oldest→newest after reverse) it's the
 	// left edge.
 	return session.source === 'chat' ? currentIndex <= 1 : currentIndex + 1 >= previewsLength - 1;
+};
+
+// The attachment call already told the outcome: the deletion of its message is only logged
+const deleteAttachmentMessage = (roomId: string, stanzaId: string): void => {
+	chatClient
+		.sendChatMessageDeletion(roomId, stanzaId)
+		.catch((err) => console.error('PreviewNavigationManager: message deletion failed', err));
 };
 
 const PreviewNavigationManager = (): React.JSX.Element | null => {
@@ -122,9 +129,7 @@ const PreviewNavigationManager = (): React.JSX.Element | null => {
 				}
 				removePreviewNavigationAttachment(target.id);
 				removeMediaGalleryAttachment(target.roomId, target.id);
-				if (target.stanzaId) {
-					xmppClient.sendChatMessageDeletion(target.roomId, target.stanzaId);
-				}
+				if (target.stanzaId) deleteAttachmentMessage(target.roomId, target.stanzaId);
 				showSnackbar('success', successLabel);
 			})
 			.catch(() => showSnackbar('error', errorLabel));

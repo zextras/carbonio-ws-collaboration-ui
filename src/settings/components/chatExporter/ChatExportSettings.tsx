@@ -23,6 +23,7 @@ import { map, size } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
 import ChatItem from './ChatItem';
+import useExportChat from '../../../hooks/useExportChat';
 import { useFilterRoomsOnInput } from '../../../hooks/useFilterRoomsOnInput';
 import { getIsThereAnyRoom } from '../../../store/selectors/RoomsSelectors';
 import { getExportedChat, getExportStatus } from '../../../store/selectors/SessionSelectors';
@@ -82,7 +83,7 @@ const ChatExportSettings: FC = () => {
 
 	const exportedChat = useStore(getExportedChat);
 	const exportStatus = useStore(getExportStatus);
-	const setChatExporting = useStore((store) => store.setChatExporting);
+	const exportChat = useExportChat();
 	const isThereAnyRoom = useStore(getIsThereAnyRoom);
 
 	const [selectedRoomId, setSelectedRoomId] = useState<string | undefined>();
@@ -122,8 +123,8 @@ const ChatExportSettings: FC = () => {
 	);
 
 	const onExport = useCallback(() => {
-		if (selectedRoomId) setChatExporting(selectedRoomId);
-	}, [selectedRoomId, setChatExporting]);
+		if (selectedRoomId) exportChat(selectedRoomId);
+	}, [selectedRoomId, exportChat]);
 
 	const filterIcon = useMemo(
 		() =>

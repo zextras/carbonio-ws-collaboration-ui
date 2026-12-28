@@ -13,9 +13,10 @@ import { Trans, useTranslation } from 'react-i18next';
 import { gte } from 'semver';
 
 import useAvatarUtilities from '../../hooks/useAvatarUtilities';
+import useMessageNotSentSnackbar from '../../hooks/useMessageNotSentSnackbar';
 import useRoomMeeting from '../../hooks/useRoomMeeting';
 import { declineMeeting } from '../../network';
-import { xmppClient } from '../../network/xmpp/XMPPClient';
+import { chatClient } from '../../network/chatClient/ChatClient';
 import { getMeeting } from '../../store/selectors/MeetingSelectors';
 import { getUserName } from '../../store/selectors/UsersSelectors';
 import useStore from '../../store/Store';
@@ -89,13 +90,24 @@ const MeetingNotification = ({
 
 	const disableSendMessage = useMemo(() => size(message.trim()) === 0, [message]);
 
+	const notifyMessageNotSent = useMessageNotSentSnackbar();
+
 	const sendMessage = useCallback(() => {
 		if (meeting && !disableSendMessage) {
-			xmppClient.sendChatMessage(meeting.roomId, message);
+			// An unsent quick message goes back to the input, unless something else was written
+			const restoreIfUnsent = (sent: boolean): void => {
+				if (sent) return;
+				setMessage((current) => current || message);
+				notifyMessageNotSent();
+			};
+			chatClient.sendChatMessage(meeting.roomId, message).then(restoreIfUnsent, (err) => {
+				console.error('MeetingNotification: quick reply failed', err);
+				restoreIfUnsent(false);
+			});
 			setMessage('');
 			stopMeetingSound();
 		}
-	}, [disableSendMessage, meeting, message, stopMeetingSound]);
+	}, [disableSendMessage, meeting, message, notifyMessageNotSent, stopMeetingSound]);
 
 	const handleDeclineMeeting = useCallback(() => {
 		const version = useStore.getState().session.apiVersion;

@@ -94,4 +94,15 @@ describe('Connections slice', () => {
 		expect(result.current.rooms).toEqual(initialStore.rooms);
 		expect(result.current.chatsRegistry).toEqual(initialStore.chatsRegistry);
 	});
+
+	test('A placeholder room has no history to load after the chat data reset', () => {
+		const { result } = renderHook(() => useStore());
+		act(() => result.current.setPlaceholderRoom('otherUserId'));
+
+		act(() => result.current.resetChatData());
+
+		expect(result.current.activeConversations['placeholder-otherUserId'].isHistoryFullyLoaded).toBe(
+			true
+		);
+	});
 });

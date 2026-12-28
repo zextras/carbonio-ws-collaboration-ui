@@ -32,7 +32,8 @@ export function calcReads(
 				(message: Message) => message.id === marker.messageId
 			) as TextMessage;
 			const dateToCompare = markedMessage?.date || marker.markerDate;
-			if (marker.from !== sessionId && isBefore(messageDate, dateToCompare)) {
+			const isCurrentMember = members.some((member) => member.userId === userId);
+			if (isCurrentMember && marker.from !== sessionId && isBefore(messageDate, dateToCompare)) {
 				readBy.push(userId);
 			}
 		});

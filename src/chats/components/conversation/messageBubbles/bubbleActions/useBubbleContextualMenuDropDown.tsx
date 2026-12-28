@@ -17,10 +17,11 @@ import {
 import { size } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
+import useMessageNotDeletedSnackbar from '../../../../../hooks/useMessageNotDeletedSnackbar';
 import { usePinMessage } from '../../../../../hooks/usePinMessage';
 import usePreviewNavigation from '../../../../../hooks/usePreviewNavigation';
 import { deleteAttachment } from '../../../../../network';
-import { xmppClient } from '../../../../../network/xmpp/XMPPClient';
+import { chatClient } from '../../../../../network/chatClient/ChatClient';
 import {
 	getFilesToUploadArray,
 	getForwardList,
@@ -102,6 +103,8 @@ const useBubbleContextualMenuDropDown = (
 		});
 	}, [createSnackbar, message.text, successfulCopySnackbar]);
 
+	const notifyMessageNotDeleted = useMessageNotDeletedSnackbar();
+
 	const editMessageAction = useCallback(() => {
 		setDraftMessage(message.roomId, message.text);
 		setReferenceMessage(message.roomId, {
@@ -114,14 +117,18 @@ const useBubbleContextualMenuDropDown = (
 	}, [message, setDraftMessage, setReferenceMessage]);
 
 	const deleteMessageAction = useCallback(() => {
+		// A deletion that rejects is not deleted too
+		const deleteMessage = (): void => {
+			chatClient.sendChatMessageDeletion(message.roomId, message.stanzaId).then((deleted) => {
+				if (!deleted) notifyMessageNotDeleted();
+			}, notifyMessageNotDeleted);
+		};
 		if (message.attachment) {
-			deleteAttachment(message.attachment.id).then(() =>
-				xmppClient.sendChatMessageDeletion(message.roomId, message.stanzaId)
-			);
+			deleteAttachment(message.attachment.id).then(deleteMessage, notifyMessageNotDeleted);
 		} else {
-			xmppClient.sendChatMessageDeletion(message.roomId, message.stanzaId);
+			deleteMessage();
 		}
-	}, [message.stanzaId, message.attachment, message.roomId]);
+	}, [message.stanzaId, message.attachment, message.roomId, notifyMessageNotDeleted]);
 
 	const downloadAction = useCallback(() => {
 		if (message.attachment) {

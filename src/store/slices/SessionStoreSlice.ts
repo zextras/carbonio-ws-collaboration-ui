@@ -10,6 +10,7 @@ import { produce } from 'immer';
 import { maxSatisfying } from 'semver';
 import { StateCreator } from 'zustand';
 
+import { chatClient, isWscPure } from '../../network/chatClient/ChatClient';
 import ChatExporter from '../../settings/components/chatExporter/ChatExporter';
 import {
 	AttributesList,
@@ -124,7 +125,14 @@ export const useSessionStoreSlice: StateCreator<
 			'SESSION/SET_CUSTOM_LOGO'
 		);
 	},
-	setChatExporting: (roomId?: string): void => {
+	setChatExporting: (roomId?: string): Promise<boolean> | void => {
+		// WSC-pure: the export is one file downloaded from the server — there is
+		// no client-side history accumulation. The chatExporting state stays
+		// untouched and the ChatExporter MAM loop is never constructed; the
+		// outcome of the download goes back to the caller.
+		if (roomId && isWscPure()) {
+			return chatClient.exportChat(roomId);
+		}
 		set(
 			produce((draft: RootStore) => {
 				if (roomId) {
@@ -140,6 +148,7 @@ export const useSessionStoreSlice: StateCreator<
 			false,
 			'SESSION/SET_CHAT_EXPORTING'
 		);
+		return undefined;
 	},
 	setChatExportStatus: (status: ExportStatus): void => {
 		set(

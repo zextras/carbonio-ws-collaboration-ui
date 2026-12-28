@@ -7,6 +7,8 @@ import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/react';
 import failOnConsole from 'vitest-fail-on-console';
 
+import { WebSocketMock } from './WebSocketMock';
+
 configure({
 	asyncUtilTimeout: 2000
 });
@@ -207,6 +209,9 @@ export const mockIntersectionObserverDisconnect = vi.fn();
 export const mockPlayAudio = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
+	// Per test: vi.unstubAllGlobals() in a test file would restore jsdom's
+	vi.stubGlobal('WebSocket', WebSocketMock);
+
 	Object.defineProperty(window, 'IntersectionObserver', {
 		writable: true,
 		value: vi.fn(function intersectionObserverMock(
