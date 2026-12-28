@@ -23,6 +23,7 @@ import { fetchAPI, RequestType } from '../../utils/FetchUtils';
 import { deleteRoomMember } from '../index';
 import { PeerConnConfig } from '../webRTC/PeerConnConfig';
 import { fetchTurnIceServers } from '../webRTC/TurnCredentials';
+import { meetingSessionGuard } from '../websocket/meetingSessionGuard';
 
 export const listMeetings = (): Promise<MeetingBe[]> =>
 	fetchAPI<MeetingBe[]>(`meetings`, RequestType.GET).then((resp) => {
@@ -62,8 +63,9 @@ export const joinMeeting = (
 	meetingId: string,
 	settings: JoinSettings,
 	devicesId: { audioDevice?: string; videoDevice?: string }
-): Promise<{ status: 'ACCEPTED' | 'WAITING' }> =>
-	fetchAPI<{ status: 'ACCEPTED' | 'WAITING' }>(
+): Promise<{ status: 'ACCEPTED' | 'WAITING' }> => {
+	const joinQueueId = useStore.getState().session.queueId;
+	return fetchAPI<{ status: 'ACCEPTED' | 'WAITING' }>(
 		`meetings/${meetingId}/join`,
 		RequestType.POST,
 		settings
@@ -78,6 +80,10 @@ export const joinMeeting = (
 						{ enabled: settings.audioStreamEnabled, deviceId: devicesId.audioDevice },
 						{ enabled: settings.videoStreamEnabled, deviceId: devicesId.videoDevice }
 					);
+				// The websocket reconnected before the meeting became active: the guard missed it
+				if (useStore.getState().session.queueId !== joinQueueId) {
+					meetingSessionGuard.verifyMembership(meetingId, true);
+				}
 				return getMeetingByMeetingId(meetingId).then((meeting) => {
 					if (meeting.meetingType === MeetingType.SCHEDULED) {
 						const room = find(useStore.getState().rooms, (room) => room.meetingId === meetingId);
@@ -100,6 +106,7 @@ export const joinMeeting = (
 		}
 		return resp;
 	});
+};
 
 export const enterMeeting = (
 	roomId: string,
@@ -130,6 +137,7 @@ export const leaveMeeting = (meetingId: string): Promise<Response> => {
 		(member) => member.userId === useStore.getState().session.id && !member.owner
 	);
 	const isExternal = useStore.getState().session?.userType === UserType.GUEST;
+	meetingSessionGuard.setLeaving(meetingId, true);
 	return fetchAPI<Response>(`meetings/${meetingId}/leave`, RequestType.POST)
 		.then((resp) => {
 			useStore.getState().meetingDisconnection(meetingId);
@@ -145,7 +153,8 @@ export const leaveMeeting = (meetingId: string): Promise<Response> => {
 		.catch((err) => {
 			if (isExternal) BrowserUtils.clearAuthCookies();
 			return err;
-		});
+		})
+		.finally(() => meetingSessionGuard.setLeaving(meetingId, false));
 };
 
 export const stopMeeting = (meetingId: string): Promise<Response> =>
@@ -302,13 +311,31 @@ export const requestVideoQuality = (
 		temporal
 	});
 
+const verifyMembershipOnFailure = (
+	meetingId: string,
+	request: Promise<Response>
+): Promise<Response> =>
+	request.catch((err) => {
+		meetingSessionGuard.verifyMembership(meetingId);
+		throw err;
+	});
+
 export const audioIceRestart = (meetingId: string, sdp: string): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/audio/iceRestart`, RequestType.PUT, { sdp });
+	verifyMembershipOnFailure(
+		meetingId,
+		fetchAPI(`meetings/${meetingId}/audio/iceRestart`, RequestType.PUT, { sdp })
+	);
 
 export const videoIceRestart = (meetingId: string, sdp?: string): Promise<Response> => {
 	const body = { ...(sdp && { sdp }) };
-	return fetchAPI(`meetings/${meetingId}/video/iceRestart`, RequestType.PUT, body);
+	return verifyMembershipOnFailure(
+		meetingId,
+		fetchAPI(`meetings/${meetingId}/video/iceRestart`, RequestType.PUT, body)
+	);
 };
 
 export const screenIceRestart = (meetingId: string, sdp: string): Promise<Response> =>
-	fetchAPI(`meetings/${meetingId}/screen/iceRestart`, RequestType.PUT, { sdp });
+	verifyMembershipOnFailure(
+		meetingId,
+		fetchAPI(`meetings/${meetingId}/screen/iceRestart`, RequestType.PUT, { sdp })
+	);

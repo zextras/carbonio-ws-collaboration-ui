@@ -9,6 +9,7 @@ import { Mock } from 'vitest';
 
 import {
 	fetchAPI,
+	getHttpStatus,
 	RequestType,
 	sendFileFetchAPI,
 	uploadFileFetchAPI,
@@ -67,6 +68,22 @@ describe('FetchUtils', () => {
 		(global.fetch as Mock).mockResolvedValue(mockErrResp);
 
 		await expect(fetchAPI('test', RequestType.GET)).rejects.toThrow('status ko');
+	});
+
+	test('fetchApi rejection exposes the HTTP status', async () => {
+		(global.fetch as Mock).mockResolvedValue({ ok: false, status: 404 });
+
+		const error = await fetchAPI('test', RequestType.GET).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).toBe('status ko');
+		expect(getHttpStatus(error)).toBe(404);
+	});
+
+	test('getHttpStatus is undefined for errors without an HTTP status', () => {
+		expect(getHttpStatus(new Error('status ko'))).toBeUndefined();
+		expect(getHttpStatus(new TypeError('Failed to fetch'))).toBeUndefined();
+		expect(getHttpStatus(undefined)).toBeUndefined();
 	});
 
 	test('Set correct version after version mismatch error', async () => {

@@ -39,6 +39,7 @@ export class WebSocketClient {
 		this._disconnectionCheckFunction = debounce(() => {
 			clearInterval(this._pingInterval);
 			this.disconnect();
+			useStore.getState().setWebsocketStatus(false);
 			this._tryReconnection();
 		}, this._pongTimeout);
 	}
@@ -58,14 +59,20 @@ export class WebSocketClient {
 
 	disconnect(): void {
 		wsDebug('Disconnection.');
-		this._webSocket?.close();
+		this._disconnectionCheckFunction.cancel();
+		if (this._webSocket) {
+			this._webSocket.onopen = null;
+			this._webSocket.onclose = null;
+			this._webSocket.onmessage = null;
+			this._webSocket.close();
+		}
 		this._webSocket = undefined;
 	}
 
-	send(message: WsMessage): void {
-		if (this._webSocket?.readyState === WsReadyState.OPEN) {
-			this._webSocket.send(JSON.stringify(message));
-		}
+	send(message: WsMessage): boolean {
+		if (this._webSocket?.readyState !== WsReadyState.OPEN) return false;
+		this._webSocket.send(JSON.stringify(message));
+		return true;
 	}
 
 	sendUplinkStatusUpdate(
@@ -112,6 +119,7 @@ export class WebSocketClient {
 		wsDebug('WebSocket closed.');
 		// Stop sending ping
 		clearInterval(this._pingInterval);
+		this._disconnectionCheckFunction.cancel();
 
 		this._tryReconnection();
 
@@ -123,9 +131,9 @@ export class WebSocketClient {
 		if (typeof e.data === 'string') {
 			const rowEvent = JSON.parse(e.data);
 			const event = normalizeEventType(rowEvent);
-			if (event.type === WsEventType.PONG) {
-				this._disconnectionCheckFunction.cancel();
-			} else {
+			// Any frame proves the socket alive: the server queues the Pong behind pending events
+			this._disconnectionCheckFunction.cancel();
+			if (event.type !== WsEventType.PONG) {
 				wsEventsHandler(event);
 			}
 		}

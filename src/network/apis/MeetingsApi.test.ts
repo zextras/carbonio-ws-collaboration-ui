@@ -8,6 +8,7 @@ import { size } from 'lodash';
 
 import {
 	acceptWaitingUser,
+	audioIceRestart,
 	createAudioOffer,
 	createMediaAnswer,
 	createMeeting,
@@ -26,9 +27,11 @@ import {
 	startMeeting,
 	startRecording,
 	stopMeeting,
+	screenIceRestart,
 	stopRecording,
 	updateAudioStreamStatus,
-	updateMediaOffer
+	updateMediaOffer,
+	videoIceRestart
 } from './MeetingsApi';
 import useStore from '../../store/Store';
 import {
@@ -46,6 +49,8 @@ import { User, UserType } from '../../types/store/UserTypes';
 import { mockFetchAPI } from '../../utils/__mocks__/FetchUtils';
 import { dateToISODate } from '../../utils/dateUtils';
 import { RequestType } from '../../utils/FetchUtils';
+import { meetingSessionGuard } from '../websocket/meetingSessionGuard';
+import { wsClient } from '../websocket/WebSocketClient';
 
 const meetingMock = createMockMeeting();
 const meetingNotActiveMock = createMockMeeting({ active: false });
@@ -73,6 +78,7 @@ const sdpOffer = 'spdOfferMock';
 vi.mock('../../utils/FetchUtils');
 
 beforeEach(() => {
+	mockFetchAPI.mockReset().mockImplementation(() => Promise.resolve({}));
 	const store: RootStore = useStore.getState();
 	store.setApiVersion('1.6.4');
 	store.setLoginInfo({ id: userId, name: 'User' });
@@ -571,5 +577,82 @@ describe('Meetings API', () => {
 		expect(store.activeMeeting?.usersWithHandRaised[0]).toBe('user4');
 		expect(store.activeMeeting?.usersWithHandRaised[1]).toBe('user2');
 		expect(store.activeMeeting?.usersWithHandRaised[2]).toBe('user3');
+	});
+
+	test('joinMeeting rebinds the meeting when the websocket reconnected during the join', async () => {
+		const send = vi.spyOn(wsClient, 'send').mockReturnValue(true);
+		const meetingWithMeOnJoinQueue = {
+			...meetingMock,
+			participants: [createMockParticipants({ userId, queueId: 'queueId' })]
+		};
+		meetingSessionGuard.onWebsocketConnected('queueId');
+		mockFetchAPI.mockImplementationOnce(() => {
+			useStore.getState().setQueueId('queueAfterReconnection');
+			meetingSessionGuard.onWebsocketConnected('queueAfterReconnection');
+			return Promise.resolve({ status: 'ACCEPTED' });
+		});
+		mockFetchAPI.mockResolvedValueOnce(null);
+		mockFetchAPI.mockResolvedValueOnce(meetingWithMeOnJoinQueue);
+		mockFetchAPI.mockResolvedValueOnce(meetingWithMeOnJoinQueue);
+
+		await joinMeeting(meetingMock.id, { audioStreamEnabled: false, videoStreamEnabled: false }, {});
+
+		await vi.waitFor(() =>
+			expect(send).toHaveBeenCalledExactlyOnceWith({
+				type: 'IceRestart',
+				meetingId: meetingMock.id
+			})
+		);
+	});
+
+	test('joinMeeting does not check the membership when the websocket did not reconnect', async () => {
+		const verify = vi.spyOn(meetingSessionGuard, 'verifyMembership');
+		mockFetchAPI.mockResolvedValueOnce({ status: 'ACCEPTED' });
+		mockFetchAPI.mockResolvedValueOnce(null);
+		mockFetchAPI.mockResolvedValueOnce(meetingMock);
+
+		await joinMeeting(meetingMock.id, { audioStreamEnabled: false, videoStreamEnabled: false }, {});
+
+		expect(useStore.getState().activeMeeting).toBeDefined();
+		expect(verify).not.toHaveBeenCalled();
+	});
+
+	test('leaveMeeting suspends the membership checks of the meeting while the request is pending', async () => {
+		let leavingDuringRequest: string | undefined;
+		mockFetchAPI.mockImplementationOnce(() => {
+			leavingDuringRequest = meetingSessionGuard.leavingMeetingId;
+			return Promise.resolve({});
+		});
+		await leaveMeeting(meetingMock.id);
+
+		expect(leavingDuringRequest).toBe(meetingMock.id);
+		expect(meetingSessionGuard.leavingMeetingId).toBeUndefined();
+	});
+
+	test.each([
+		['audio', (): Promise<Response> => audioIceRestart(meetingMock.id, sdpOffer)],
+		['video', (): Promise<Response> => videoIceRestart(meetingMock.id)],
+		['screen', (): Promise<Response> => screenIceRestart(meetingMock.id, sdpOffer)]
+	])('A failed %s ICE restart verifies the meeting membership', async (_type, iceRestart) => {
+		const verify = vi
+			.spyOn(meetingSessionGuard, 'verifyMembership')
+			.mockImplementation(() => undefined);
+		const error = new Error('status ko');
+		mockFetchAPI.mockRejectedValueOnce(error);
+
+		await expect(iceRestart()).rejects.toBe(error);
+		expect(verify).toHaveBeenCalledExactlyOnceWith(meetingMock.id);
+	});
+
+	test('A successful ICE restart does not verify the meeting membership', async () => {
+		const verify = vi.spyOn(meetingSessionGuard, 'verifyMembership');
+		await audioIceRestart(meetingMock.id, sdpOffer);
+
+		expect(mockFetchAPI).toHaveBeenCalledWith(
+			`meetings/${meetingMock.id}/audio/iceRestart`,
+			RequestType.PUT,
+			{ sdp: sdpOffer }
+		);
+		expect(verify).not.toHaveBeenCalled();
 	});
 });
