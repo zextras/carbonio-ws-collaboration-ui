@@ -1,3 +1,13 @@
+## [1.0.0](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.29...v1.0.0) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+* support the WSC 2.0.0 backend through the collaboration SDK (#815)
+
+### Features
+
+* support the WSC 2.0.0 backend through the collaboration SDK ([#815](https://github.com/zextras/carbonio-ws-collaboration-ui/issues/815)) ([3b336be](https://github.com/zextras/carbonio-ws-collaboration-ui/commit/3b336be035bfbaf67ce2701064991b511e53ec25))
+
 ## [0.20.29](https://github.com/zextras/carbonio-ws-collaboration-ui/compare/v0.20.28...v0.20.29) (2026-12-28)
 
 ### Other changes
