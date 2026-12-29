@@ -232,7 +232,7 @@ const ContactsSelector = ({
 		});
 		if (hasMore) {
 			Items.push(
-				<Container width="fill" padding="0.5rem" key="load-more">
+				<Container width="fill" height="fit" padding="0.5rem" key="load-more">
 					<Button label={showMoreUsersLabel} type="ghost" onClick={loadMoreContacts} />
 				</Container>
 			);

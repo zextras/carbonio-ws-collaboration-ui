@@ -49,7 +49,12 @@ export const AttachmentList: FC<AttachmentListProps> = ({
 		});
 		if (isLoading && hasMore) {
 			rows.push(
-				<Container key="load-more-spinner" padding={{ all: 'small' }} mainAlignment="center">
+				<Container
+					key="load-more-spinner"
+					height="fit"
+					padding={{ all: 'small' }}
+					mainAlignment="center"
+				>
 					<Spinner color="gray1" />
 				</Container>
 			);
