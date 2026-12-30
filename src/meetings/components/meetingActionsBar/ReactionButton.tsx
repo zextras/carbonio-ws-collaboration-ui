@@ -38,6 +38,7 @@ const OverlayAnchor = styled.div`
 `;
 
 const OverlayPill = styled(Container)`
+	background-color: ${({ theme }): string => theme.palette.gray5.regular};
 	padding: 0.25rem;
 	gap: 0.25rem;
 	border-radius: 0.5rem;
@@ -135,13 +136,13 @@ const ReactionButton = ({
 			</Tooltip>
 			{isReactionsOpen && (
 				<OverlayAnchor data-testid="reactions-overlay">
-					<OverlayPill background="text" orientation="horizontal" width="fit" height="fit">
+					<OverlayPill orientation="horizontal" width="fit" height="fit">
 						{map(MEETING_REACTIONS, (emoji, key) => (
 							<EmojiButton
 								key={key}
 								data-testid={`reaction-${key}`}
 								label={emoji}
-								backgroundColor="text"
+								backgroundColor="gray5"
 								disabled={!websocketNetworkStatus}
 								onClick={(): void => sendReaction(key as MeetingReactionKey)}
 							/>
