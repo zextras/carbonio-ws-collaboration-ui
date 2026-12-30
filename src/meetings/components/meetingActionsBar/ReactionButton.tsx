@@ -7,16 +7,16 @@
 import React, {
 	Dispatch,
 	ReactElement,
-	RefObject,
 	SetStateAction,
 	useCallback,
 	useContext,
-	useEffect
+	useEffect,
+	useRef
 } from 'react';
 
 import styled from '@emotion/styled';
-import { Button, Container, Tooltip } from '@zextras/carbonio-design-system';
-import { map } from 'lodash';
+import { Button, Container, getColor, Tooltip } from '@zextras/carbonio-design-system';
+import { map, noop } from 'lodash';
 import { useTranslation } from 'react-i18next';
 
 import { MEETING_REACTIONS, MeetingReactionKey } from '../../../constants/meetingReactions';
@@ -49,21 +49,25 @@ const EmojiButton = styled(Button)`
 	height: 2.5rem;
 	padding: 0;
 	font-size: 1.5rem;
-	&:hover {
-		background-color: ${({ theme }): string => theme.palette.text.hover};
+	&&:hover,
+	&&:focus {
+		background: ${({ theme }): string => getColor('gray5.hover', theme)};
+	}
+	&&:active {
+		background: ${({ theme }): string => getColor('gray5.active', theme)};
 	}
 `;
 
 type ReactionButtonProps = {
 	isReactionsOpen: boolean;
 	setIsReactionsOpen: Dispatch<SetStateAction<boolean>>;
-	reactionsRef: RefObject<HTMLDivElement>;
 };
+
+const CLOSE_DELAY_MS = 250;
 
 const ReactionButton = ({
 	isReactionsOpen,
-	setIsReactionsOpen,
-	reactionsRef
+	setIsReactionsOpen
 }: ReactionButtonProps): ReactElement => {
 	const [t] = useTranslation();
 	const sendReactionTooltip = t('meeting.interactions.sendReaction', 'Send a reaction');
@@ -71,16 +75,37 @@ const ReactionButton = ({
 	const { meetingId } = useContext(RouterContext);
 	const websocketNetworkStatus = useStore(({ connections }) => connections.status.websocket);
 
-	const toggleReactions = useCallback(
-		() => setIsReactionsOpen((prevState) => !prevState),
-		[setIsReactionsOpen]
-	);
+	const closeTimer = useRef<ReturnType<typeof setTimeout>>();
+
+	const clearCloseTimer = useCallback(() => {
+		if (closeTimer.current) {
+			clearTimeout(closeTimer.current);
+			closeTimer.current = undefined;
+		}
+	}, []);
+
+	const handleMouseEnter = useCallback(() => {
+		clearCloseTimer();
+		if (websocketNetworkStatus) setIsReactionsOpen(true);
+	}, [clearCloseTimer, setIsReactionsOpen, websocketNetworkStatus]);
+
+	const handleMouseLeave = useCallback(() => {
+		clearCloseTimer();
+		closeTimer.current = setTimeout(() => {
+			closeTimer.current = undefined;
+			setIsReactionsOpen(false);
+		}, CLOSE_DELAY_MS);
+	}, [clearCloseTimer, setIsReactionsOpen]);
+
+	useEffect(() => clearCloseTimer, [clearCloseTimer]);
 
 	const sendReaction = useCallback(
 		(reaction: MeetingReactionKey) => {
 			wsClient.sendMeetingReaction(meetingId!, reaction);
+			clearCloseTimer();
+			setIsReactionsOpen(false);
 		},
-		[meetingId]
+		[clearCloseTimer, meetingId, setIsReactionsOpen]
 	);
 
 	useEffect(() => {
@@ -97,14 +122,14 @@ const ReactionButton = ({
 	}, [isReactionsOpen, setIsReactionsOpen]);
 
 	return (
-		<ButtonWrapper ref={reactionsRef}>
+		<ButtonWrapper onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
 			<Tooltip placement="top" label={sendReactionTooltip}>
 				<Button
 					size="large"
 					backgroundColor="primary"
 					labelColor="gray6"
 					icon="SmileOutline"
-					onClick={toggleReactions}
+					onClick={noop}
 					disabled={!websocketNetworkStatus}
 				/>
 			</Tooltip>

@@ -96,4 +96,25 @@ describe('Reactions list', () => {
 		});
 		expect(screen.queryAllByTestId(ENTRY_TEST_ID)).toHaveLength(0);
 	});
+
+	test('an entry fades out before it is removed', () => {
+		react('THUMBS_UP');
+		const entry = screen.getByTestId(ENTRY_TEST_ID);
+		expect(entry).toHaveStyle('opacity: 1');
+
+		act(() => {
+			vi.advanceTimersByTime(4500);
+		});
+		expect(screen.getByTestId(ENTRY_TEST_ID)).toHaveStyle('opacity: 1');
+
+		act(() => {
+			vi.advanceTimersByTime(200);
+		});
+		expect(screen.getByTestId(ENTRY_TEST_ID)).toHaveStyle('opacity: 0');
+
+		act(() => {
+			vi.advanceTimersByTime(300);
+		});
+		expect(screen.queryAllByTestId(ENTRY_TEST_ID)).toHaveLength(0);
+	});
 });

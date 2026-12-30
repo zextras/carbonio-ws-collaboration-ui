@@ -21,6 +21,7 @@ import useStore from '../../../store/Store';
 import { RouterContext } from '../../contexts/routerContext';
 
 const REACTION_LIFETIME_MS = 5000;
+const FADE_DURATION_MS = 400;
 const MAX_VISIBLE_REACTIONS = 5;
 const ACTION_BAR_Z_INDEX = 40;
 
@@ -33,7 +34,9 @@ const ListContainer = styled(Container)`
 	gap: 0.5rem;
 `;
 
-const EntryPill = styled(Container)`
+const EntryPill = styled(Container)<{ $fading: boolean }>`
+	opacity: ${({ $fading }): number => ($fading ? 0 : 1)};
+	transition: opacity ${FADE_DURATION_MS}ms linear;
 	padding: 0.5rem 1rem;
 	border-radius: 0.5rem;
 	box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
@@ -43,14 +46,21 @@ type ReactionEntryData = {
 	id: number;
 	userId: string;
 	emoji: string;
+	fading: boolean;
 };
 
-const ReactionEntry = ({ userId, emoji }: Omit<ReactionEntryData, 'id'>): ReactElement => {
+const ReactionEntry = ({ userId, emoji, fading }: Omit<ReactionEntryData, 'id'>): ReactElement => {
 	const [t] = useTranslation();
 	const storedName = useStore((store) => getUserName(store, userId));
 	const userName = storedName || t('status.Anonymous', 'Anonymous user');
 	return (
-		<EntryPill background="text" width="fit" height="fit" data-testid="reaction-entry">
+		<EntryPill
+			background="text"
+			width="fit"
+			height="fit"
+			data-testid="reaction-entry"
+			$fading={fading}
+		>
 			<Text color="gray6">{`${userName}: ${emoji}`}</Text>
 		</EntryPill>
 	);
@@ -74,15 +84,23 @@ const ReactionsList = (): ReactElement => {
 					{
 						id,
 						userId: data.userId,
-						emoji: MEETING_REACTIONS[data.reaction as keyof typeof MEETING_REACTIONS]
+						emoji: MEETING_REACTIONS[data.reaction as keyof typeof MEETING_REACTIONS],
+						fading: false
 					}
 				].slice(-MAX_VISIBLE_REACTIONS)
 			);
-			const timer = setTimeout(() => {
-				timers.current.delete(timer);
+			const fadeTimer = setTimeout(() => {
+				timers.current.delete(fadeTimer);
+				setEntries((prev) =>
+					prev.map((entry) => (entry.id === id ? { ...entry, fading: true } : entry))
+				);
+			}, REACTION_LIFETIME_MS - FADE_DURATION_MS);
+			const removeTimer = setTimeout(() => {
+				timers.current.delete(removeTimer);
 				setEntries((prev) => prev.filter((entry) => entry.id !== id));
 			}, REACTION_LIFETIME_MS);
-			timers.current.add(timer);
+			timers.current.add(fadeTimer);
+			timers.current.add(removeTimer);
 		},
 		[meetingId]
 	);
@@ -105,7 +123,12 @@ const ReactionsList = (): ReactElement => {
 			data-testid="reactions-list"
 		>
 			{map(entries, (entry) => (
-				<ReactionEntry key={entry.id} userId={entry.userId} emoji={entry.emoji} />
+				<ReactionEntry
+					key={entry.id}
+					userId={entry.userId}
+					emoji={entry.emoji}
+					fading={entry.fading}
+				/>
 			))}
 		</ListContainer>
 	);

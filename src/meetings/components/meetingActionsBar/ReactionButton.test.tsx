@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-only
  */
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 
 import { act, screen } from '@testing-library/react';
 
@@ -21,10 +21,7 @@ const meeting = createMockMeeting({ roomId: room.id });
 
 const Harness = (): React.JSX.Element => {
 	const [isOpen, setIsOpen] = useState(false);
-	const ref = useRef<HTMLDivElement>(null);
-	return (
-		<ReactionButton isReactionsOpen={isOpen} setIsReactionsOpen={setIsOpen} reactionsRef={ref} />
-	);
+	return <ReactionButton isReactionsOpen={isOpen} setIsReactionsOpen={setIsOpen} />;
 };
 
 const setupButton = (): ReturnType<typeof routerContextSetup> => {
@@ -38,23 +35,49 @@ const setupButton = (): ReturnType<typeof routerContextSetup> => {
 };
 
 describe('Reaction button', () => {
-	test('toggles the reactions overlay', async () => {
+	test('hovering the button opens the overlay and leaving closes it after the grace delay', async () => {
 		const { user } = setupButton();
 		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
 
-		await user.click(screen.getByTestId(SMILE_ICON));
+		await user.hover(screen.getByTestId(SMILE_ICON));
 		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
 		expect(screen.getAllByTestId(/^reaction-/)).toHaveLength(6);
 
-		await user.click(screen.getByTestId(SMILE_ICON));
+		await user.unhover(screen.getByTestId(SMILE_ICON));
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+		act(() => {
+			vi.advanceTimersByTime(300);
+		});
 		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
 	});
 
-	test('clicking an emoji sends the reaction and keeps the overlay open', async () => {
+	test('moving from the button to the overlay within the delay keeps it open', async () => {
+		const { user } = setupButton();
+		await user.hover(screen.getByTestId(SMILE_ICON));
+		await user.unhover(screen.getByTestId(SMILE_ICON));
+		act(() => {
+			vi.advanceTimersByTime(100);
+		});
+		await user.hover(screen.getByTestId('reaction-HEART'));
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+	});
+
+	test('clicking the smiley button does not toggle the overlay', async () => {
+		const { user } = setupButton();
+		await user.click(screen.getByTestId(SMILE_ICON));
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+		await user.click(screen.getByTestId(SMILE_ICON));
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+	});
+
+	test('clicking an emoji sends the reaction and closes the overlay', async () => {
 		const sendSpy = vi.spyOn(wsClient, 'send').mockImplementation(() => undefined);
 		const { user } = setupButton();
 
-		await user.click(screen.getByTestId(SMILE_ICON));
+		await user.hover(screen.getByTestId(SMILE_ICON));
 		await user.click(screen.getByTestId('reaction-HEART'));
 
 		expect(sendSpy).toHaveBeenCalledWith({
@@ -62,16 +85,13 @@ describe('Reaction button', () => {
 			meetingId: meeting.id,
 			reaction: 'HEART'
 		});
-		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
-
-		await user.click(screen.getByTestId('reaction-CLAP'));
-		expect(sendSpy).toHaveBeenCalledTimes(2);
+		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
 	});
 
 	test('Escape closes the overlay', async () => {
 		const { user } = setupButton();
 
-		await user.click(screen.getByTestId(SMILE_ICON));
+		await user.hover(screen.getByTestId(SMILE_ICON));
 		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
 
 		await user.keyboard('{Escape}');
@@ -80,7 +100,7 @@ describe('Reaction button', () => {
 
 	test('the overlay closes when the websocket drops', async () => {
 		const { user } = setupButton();
-		await user.click(screen.getByTestId(SMILE_ICON));
+		await user.hover(screen.getByTestId(SMILE_ICON));
 		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
 
 		act(() => useStore.getState().setWebsocketStatus(false));
