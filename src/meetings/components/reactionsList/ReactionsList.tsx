@@ -9,6 +9,7 @@ import React, { ReactElement, useCallback, useContext, useEffect, useRef, useSta
 import styled from '@emotion/styled';
 import { Container, Text } from '@zextras/carbonio-design-system';
 import { map } from 'lodash';
+import { useTranslation } from 'react-i18next';
 
 import { isMeetingReactionKey, MEETING_REACTIONS } from '../../../constants/meetingReactions';
 import useEventListener, {
@@ -45,7 +46,9 @@ type ReactionEntryData = {
 };
 
 const ReactionEntry = ({ userId, emoji }: Omit<ReactionEntryData, 'id'>): ReactElement => {
-	const userName = useStore((store) => getUserName(store, userId));
+	const [t] = useTranslation();
+	const storedName = useStore((store) => getUserName(store, userId));
+	const userName = storedName || t('status.Anonymous', 'Anonymous user');
 	return (
 		<EntryPill background="text" width="fit" height="fit" data-testid="reaction-entry">
 			<Text color="gray6">{`${userName}: ${emoji}`}</Text>

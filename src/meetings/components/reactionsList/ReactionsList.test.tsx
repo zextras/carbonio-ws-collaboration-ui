@@ -43,6 +43,11 @@ describe('Reactions list', () => {
 		expect(screen.getByText('user 1: \u2764\uFE0F')).toBeVisible();
 	});
 
+	test('falls back to the anonymous label when the user name is not known yet', () => {
+		react('THUMBS_UP', 'unknownUserId');
+		expect(screen.getByText('Anonymous user: \u{1F44D}')).toBeVisible();
+	});
+
 	test('keeps newest at the bottom', () => {
 		react('CLAP');
 		react('LAUGH');

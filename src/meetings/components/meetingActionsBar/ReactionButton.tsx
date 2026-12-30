@@ -84,6 +84,10 @@ const ReactionButton = ({
 	);
 
 	useEffect(() => {
+		if (!websocketNetworkStatus) setIsReactionsOpen(false);
+	}, [websocketNetworkStatus, setIsReactionsOpen]);
+
+	useEffect(() => {
 		if (!isReactionsOpen) return undefined;
 		const handleKeyDown = (e: KeyboardEvent): void => {
 			if (e.key === 'Escape') setIsReactionsOpen(false);
@@ -113,6 +117,7 @@ const ReactionButton = ({
 								data-testid={`reaction-${key}`}
 								label={emoji}
 								backgroundColor="text"
+								disabled={!websocketNetworkStatus}
 								onClick={(): void => sendReaction(key as MeetingReactionKey)}
 							/>
 						))}

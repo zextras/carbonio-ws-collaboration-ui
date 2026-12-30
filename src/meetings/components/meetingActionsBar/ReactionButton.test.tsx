@@ -5,7 +5,7 @@
  */
 import React, { useRef, useState } from 'react';
 
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 
 import ReactionButton from './ReactionButton';
 import { wsClient } from '../../../network/websocket/WebSocketClient';
@@ -75,6 +75,15 @@ describe('Reaction button', () => {
 		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
 
 		await user.keyboard('{Escape}');
+		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
+	});
+
+	test('the overlay closes when the websocket drops', async () => {
+		const { user } = setupButton();
+		await user.click(screen.getByTestId(SMILE_ICON));
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+
+		act(() => useStore.getState().setWebsocketStatus(false));
 		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
 	});
 

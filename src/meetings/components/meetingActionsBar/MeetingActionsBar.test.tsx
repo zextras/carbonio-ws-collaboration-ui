@@ -48,6 +48,9 @@ const meeting: MeetingBe = createMockMeeting({
 });
 
 const OVERLAY_TEST_ID = 'reactions-overlay';
+const BAR_TEST_ID = 'meeting-action-bar';
+const SMILE_ICON = 'icon: SmileOutline';
+const VISIBLE_BAR_STYLE = 'transform: translateY(-1rem)';
 const streamRef = React.createRef<HTMLDivElement>();
 
 beforeEach(() => {
@@ -80,7 +83,7 @@ describe('Meeting action bar', () => {
 			{ meetingId: meeting.id }
 		);
 
-		await user.click(screen.getByTestId('icon: SmileOutline'));
+		await user.click(screen.getByTestId(SMILE_ICON));
 		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
 		await user.click(screen.getByTestId('reaction-HEART'));
 		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
@@ -88,13 +91,38 @@ describe('Meeting action bar', () => {
 		await user.click(screen.getByTestId('streams-wrapper'));
 		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
 
-		await user.click(screen.getByTestId('icon: SmileOutline'));
+		await user.click(screen.getByTestId(SMILE_ICON));
 		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
 		await user.unhover(screen.getByTestId('main_actions_wrapper'));
 		act(() => {
 			wrapperRef.current?.dispatchEvent(new CustomEvent('mouseStop'));
 		});
 		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
+	});
+
+	test('hovering the reactions overlay keeps the bar and the overlay visible', async () => {
+		const wrapperRef = React.createRef<HTMLDivElement>();
+		useStore.getState().setWebsocketStatus(true);
+		const { user } = routerContextSetup(
+			<div ref={wrapperRef} data-testid="streams-wrapper">
+				<MeetingActionsBar streamsWrapperRef={wrapperRef} />
+			</div>,
+			{ meetingId: meeting.id }
+		);
+
+		act(() => {
+			wrapperRef.current?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+		});
+		expect(screen.getByTestId(BAR_TEST_ID)).toHaveStyle(VISIBLE_BAR_STYLE);
+
+		await user.click(screen.getByTestId(SMILE_ICON));
+		await user.hover(screen.getByTestId('reaction-HEART'));
+		act(() => {
+			wrapperRef.current?.dispatchEvent(new CustomEvent('mouseStop'));
+		});
+
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+		expect(screen.getByTestId(BAR_TEST_ID)).toHaveStyle(VISIBLE_BAR_STYLE);
 	});
 
 	test('Meeting duration is displayed', async () => {
@@ -109,7 +137,7 @@ describe('Meeting action bar', () => {
 		routerContextSetup(<MeetingActionsBar streamsWrapperRef={streamRef} />, {
 			meetingId: meeting.id
 		});
-		const meetingActionBar = await screen.findByTestId('meeting-action-bar');
+		const meetingActionBar = await screen.findByTestId(BAR_TEST_ID);
 		expect(meetingActionBar).toHaveStyle('padding: 0px 3.25rem 0px 3.25rem');
 	});
 
