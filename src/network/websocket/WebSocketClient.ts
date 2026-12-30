@@ -93,6 +93,10 @@ export class WebSocketClient {
 		});
 	}
 
+	sendMeetingReaction(meetingId: string, reaction: string): void {
+		this.send({ type: 'MeetingReaction', meetingId, reaction });
+	}
+
 	_onOpen = (): void => {
 		wsDebug('...connected!');
 		// Not the backoff: its first value can be 0, and it also grows when the very first attempt fails

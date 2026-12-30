@@ -24,6 +24,7 @@ import Logo from '../components/Logo';
 import MeetingActionsBar from '../components/meetingActionsBar/MeetingActionsBar';
 import { PiPWindow } from '../components/pictureInPicture/PictureInPictureProvider';
 import PictureInPictureView from '../components/pictureInPicture/PictureInPictureView';
+import ReactionsList from '../components/reactionsList/ReactionsList';
 import RecordingInfo from '../components/RecordingInfo';
 import MeetingSidebar from '../components/sidebar/MeetingSidebar';
 import VirtualBackground from '../components/virtualBackground/VirtualBackground';
@@ -93,6 +94,7 @@ const MeetingSkeleton = (): ReactElement => {
 					>
 						<RecordingInfo meetingId={meetingId!} />
 						<Logo />
+						<ReactionsList />
 						<ViewToDisplay>
 							<MeetingActionsBar streamsWrapperRef={streamsWrapperRef} />
 						</ViewToDisplay>

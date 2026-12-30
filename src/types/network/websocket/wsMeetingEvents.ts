@@ -31,7 +31,8 @@ export type WsMeetingEvent =
 	| MeetingRecordingStoppedEvent
 	| MeetingParticipantHandRaisedEvent
 	| MeetingParticipantHandRaisedListEvent
-	| MeetingParticipantUplinkStatusChangedEvent;
+	| MeetingParticipantUplinkStatusChangedEvent
+	| MeetingParticipantReactedEvent;
 
 type BasicMeetingEvent = {
 	// 1.6.x backends only: 2.0 events carry the stored time in their own field
@@ -192,4 +193,10 @@ export type MeetingParticipantUplinkStatusChangedEvent = BasicMeetingEvent & {
 	changedAt: number;
 	maxUplinkTier?: number | null;
 	maxHardwareTier?: number | null;
+};
+
+export type MeetingParticipantReactedEvent = BasicMeetingEvent & {
+	type: WsEventType.MEETING_PARTICIPANT_REACTED;
+	userId: string;
+	reaction: string;
 };

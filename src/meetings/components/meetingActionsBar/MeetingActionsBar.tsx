@@ -23,6 +23,7 @@ import MeetingDuration from './MeetingDuration';
 import MicrophoneButton from './MicrophoneButton';
 import MoreActionsButton from './MoreActionsButton';
 import RaiseHandButton from './RaiseHandButton';
+import ReactionButton from './ReactionButton';
 import ScreenShareButton from './ScreenShareButton';
 import useContainerDimensions from '../../../hooks/useContainerDimensions';
 import { getUserId } from '../../../store/selectors/SessionSelectors';
@@ -64,10 +65,12 @@ const MeetingActionsBar = ({ streamsWrapperRef }: MeetingActionsProps): ReactEle
 	const [isHoverActions, setIsHoverActions] = useState<boolean>(false);
 	const [isAudioListOpen, setIsAudioListOpen] = useState<boolean>(false);
 	const [isVideoListOpen, setIsVideoListOpen] = useState<boolean>(false);
+	const [isReactionsOpen, setIsReactionsOpen] = useState<boolean>(false);
 	const [compactMode, setCompactMode] = useState<boolean>(false);
 
 	const audioDropdownRef = useRef<HTMLDivElement>(null);
 	const videoDropdownRef = useRef<HTMLDivElement>(null);
+	const reactionsRef = useRef<HTMLDivElement>(null);
 	const barContainerRef = useRef<HTMLDivElement>(null);
 	const centerActionsWrapperRef = useRef<HTMLDivElement>(null);
 	const rightActionsWrapperRef = useRef<HTMLDivElement>(null);
@@ -83,6 +86,12 @@ const MeetingActionsBar = ({ streamsWrapperRef }: MeetingActionsProps): ReactEle
 	const handleClickOutsideVideoDropdown = useCallback((e: MouseEvent) => {
 		if (videoDropdownRef.current && !videoDropdownRef.current.contains(e.target as HTMLElement)) {
 			setIsVideoListOpen(false);
+		}
+	}, []);
+
+	const handleClickOutsideReactions = useCallback((e: MouseEvent) => {
+		if (reactionsRef.current && !reactionsRef.current.contains(e.target as HTMLElement)) {
+			setIsReactionsOpen(false);
 		}
 	}, []);
 
@@ -113,7 +122,17 @@ const MeetingActionsBar = ({ streamsWrapperRef }: MeetingActionsProps): ReactEle
 		if (isVideoListOpen) {
 			setIsVideoListOpen(false);
 		}
-	}, [streamsWrapperRef, handleHoverMouseMove, isHoverActions, isAudioListOpen, isVideoListOpen]);
+		if (isReactionsOpen) {
+			setIsReactionsOpen(false);
+		}
+	}, [
+		streamsWrapperRef,
+		handleHoverMouseMove,
+		isHoverActions,
+		isAudioListOpen,
+		isVideoListOpen,
+		isReactionsOpen
+	]);
 
 	const handleMouseEnter = useCallback(() => setIsHoverActions(true), []);
 
@@ -144,20 +163,26 @@ const MeetingActionsBar = ({ streamsWrapperRef }: MeetingActionsProps): ReactEle
 			if (isVideoListOpen) {
 				elRef.current.addEventListener('mousedown', handleClickOutsideVideoDropdown);
 			}
+			if (isReactionsOpen) {
+				elRef.current.addEventListener('mousedown', handleClickOutsideReactions);
+			}
 		}
 
 		return (): void => {
 			if (elRef?.current) {
 				elRef.current.removeEventListener('mousedown', handleClickOutsideAudioDropdown);
 				elRef.current.removeEventListener('mousedown', handleClickOutsideVideoDropdown);
+				elRef.current.removeEventListener('mousedown', handleClickOutsideReactions);
 				elRef = null;
 			}
 		};
 	}, [
 		handleClickOutsideAudioDropdown,
 		handleClickOutsideVideoDropdown,
+		handleClickOutsideReactions,
 		isAudioListOpen,
 		isVideoListOpen,
+		isReactionsOpen,
 		streamsWrapperRef
 	]);
 
@@ -210,6 +235,11 @@ const MeetingActionsBar = ({ streamsWrapperRef }: MeetingActionsProps): ReactEle
 				/>
 				<ScreenShareButton />
 				<RaiseHandButton />
+				<ReactionButton
+					isReactionsOpen={isReactionsOpen}
+					setIsReactionsOpen={setIsReactionsOpen}
+					reactionsRef={reactionsRef}
+				/>
 				<MoreActionsButton />
 				<ConnectionQualityIndicator meetingId={meetingId} userId={myUserId} />
 				{compactMode && (

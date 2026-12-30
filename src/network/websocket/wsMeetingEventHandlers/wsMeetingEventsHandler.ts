@@ -12,6 +12,7 @@ import { meetingLeftEventHandler } from './MeetingLeftEventHandler';
 import { meetingMediaStreamChangedEventHandler } from './MeetingMediaStreamChangedEventHandler';
 import { meetingParticipantClashedEventHandler } from './MeetingParticipantClashedEventHandler';
 import { meetingParticipantHandRaisedHandler } from './MeetingParticipantHandRaisedHandler';
+import { meetingParticipantReactedEventHandler } from './MeetingParticipantReactedEventHandler';
 import { meetingParticipantSubscribedEventHandler } from './MeetingParticipantSubscribedEventHandler';
 import { meetingParticipantTalkingEventHandler } from './MeetingParticipantTalkingHandler';
 import { meetingParticipantUplinkStatusChangedEventHandler } from './MeetingParticipantUplinkStatusChangedEventHandler';
@@ -137,6 +138,10 @@ export const wsMeetingEventsHandler = (event: WsEvent): void => {
 		}
 		case WsEventType.MEETING_PARTICIPANT_UPLINK_STATUS_CHANGED: {
 			meetingParticipantUplinkStatusChangedEventHandler(event);
+			break;
+		}
+		case WsEventType.MEETING_PARTICIPANT_REACTED: {
+			meetingParticipantReactedEventHandler(event);
 			break;
 		}
 		default: {

@@ -47,6 +47,7 @@ const meeting: MeetingBe = createMockMeeting({
 	participants: [user1Participant, user2Participant, user3Participant]
 });
 
+const OVERLAY_TEST_ID = 'reactions-overlay';
 const streamRef = React.createRef<HTMLDivElement>();
 
 beforeEach(() => {
@@ -66,7 +67,34 @@ describe('Meeting action bar', () => {
 			meetingId: meeting.id
 		});
 		const buttons = await screen.findAllByRole('button');
-		expect(buttons).toHaveLength(8);
+		expect(buttons).toHaveLength(9);
+	});
+
+	test('reactions overlay closes on click outside and when the bar hides', async () => {
+		const wrapperRef = React.createRef<HTMLDivElement>();
+		useStore.getState().setWebsocketStatus(true);
+		const { user } = routerContextSetup(
+			<div ref={wrapperRef} data-testid="streams-wrapper">
+				<MeetingActionsBar streamsWrapperRef={wrapperRef} />
+			</div>,
+			{ meetingId: meeting.id }
+		);
+
+		await user.click(screen.getByTestId('icon: SmileOutline'));
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+		await user.click(screen.getByTestId('reaction-HEART'));
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+
+		await user.click(screen.getByTestId('streams-wrapper'));
+		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
+
+		await user.click(screen.getByTestId('icon: SmileOutline'));
+		expect(screen.getByTestId(OVERLAY_TEST_ID)).toBeInTheDocument();
+		await user.unhover(screen.getByTestId('main_actions_wrapper'));
+		act(() => {
+			wrapperRef.current?.dispatchEvent(new CustomEvent('mouseStop'));
+		});
+		expect(screen.queryByTestId(OVERLAY_TEST_ID)).not.toBeInTheDocument();
 	});
 
 	test('Meeting duration is displayed', async () => {

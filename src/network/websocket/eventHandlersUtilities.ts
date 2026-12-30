@@ -77,7 +77,8 @@ export const getEventArea = (eventType: WsEventType): EventArea | undefined => {
 		case WsEventType.MEETING_RECORDING_STOPPED:
 		case WsEventType.MEETING_PARTICIPANT_HAND_RAISED:
 		case WsEventType.MEETING_PARTICIPANT_HAND_RAISED_LIST:
-		case WsEventType.MEETING_PARTICIPANT_UPLINK_STATUS_CHANGED: {
+		case WsEventType.MEETING_PARTICIPANT_UPLINK_STATUS_CHANGED:
+		case WsEventType.MEETING_PARTICIPANT_REACTED: {
 			return EventArea.MEETING;
 		}
 		default: {

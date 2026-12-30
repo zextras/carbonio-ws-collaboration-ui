@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-export type WsMessage = WsPingMessage | WsTypingAction | WsUplinkStatusUpdateMessage;
+export type WsMessage =
+	WsPingMessage | WsTypingAction | WsUplinkStatusUpdateMessage | WsMeetingReactionMessage;
 
 export type WsPingMessage = {
 	type: 'ping' | 'Ping';
@@ -29,4 +30,10 @@ export type WsUplinkStatusUpdateMessage = {
 	to?: string;
 	maxUplinkTier?: number | null;
 	maxHardwareTier?: number | null;
+};
+
+export type WsMeetingReactionMessage = {
+	type: 'MeetingReaction';
+	meetingId: string;
+	reaction: string;
 };

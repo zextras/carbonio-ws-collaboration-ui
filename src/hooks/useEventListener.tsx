@@ -17,6 +17,7 @@ import {
 	MeetingLeftEvent,
 	MeetingParticipantClashedEvent,
 	MeetingParticipantHandRaisedEvent,
+	MeetingParticipantReactedEvent,
 	MeetingRecordingStartedEvent,
 	MeetingRecordingStoppedEvent,
 	MeetingStartedEvent,
@@ -46,7 +47,8 @@ export enum EventName {
 	ROUTE_REDIRECT = 'routeRedirect',
 	MEETING_PARTICIPANT_RAISE_HAND = 'meetingParticipantRaiseHand',
 	MEETING_DECLINED = 'meetingDeclined',
-	MEETING_PARTICIPANT_KICKED = 'meetingParticipantKicked'
+	MEETING_PARTICIPANT_KICKED = 'meetingParticipantKicked',
+	MEETING_PARTICIPANT_REACTED = 'meetingParticipantReacted'
 }
 
 export type NewMessageEvent = {
@@ -139,6 +141,11 @@ export type ParticipantKickedEvent = {
 	data: MeetingLeftEvent;
 };
 
+export type MeetingParticipantReactedUseEvent = {
+	name: EventName.MEETING_PARTICIPANT_REACTED;
+	data: MeetingParticipantReactedEvent;
+};
+
 type AppCustomEvent =
 	| NewMessageEvent
 	| IncomingMeetingEvent
@@ -157,7 +164,8 @@ type AppCustomEvent =
 	| RouteRedirectEvent
 	| MeetingParticipantRaiseHandEvent
 	| MeetingDeclinedUseEvent
-	| ParticipantKickedEvent;
+	| ParticipantKickedEvent
+	| MeetingParticipantReactedUseEvent;
 
 export const sendCustomEvent = (event: AppCustomEvent): void => {
 	window.dispatchEvent(new CustomEvent(event.name, { detail: event.data }));
