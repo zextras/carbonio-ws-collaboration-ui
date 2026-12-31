@@ -8,10 +8,15 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useSnackbar } from '@zextras/carbonio-design-system';
 import { useTranslation } from 'react-i18next';
+import { gte } from 'semver';
 
 import { MEETINGS_PATH, SUPPORTED_API_VERSIONS } from '../../../../constants/appConstants';
 import useRouting from '../../../../hooks/useRouting';
-import { createGuestAccount, getScheduledMeetingName } from '../../../../network';
+import {
+	createGuestAccount,
+	fetchCapabilities,
+	getScheduledMeetingName
+} from '../../../../network';
 import { chatClient } from '../../../../network/chatClient/ChatClient';
 import { wsClient } from '../../../../network/websocket/WebSocketClient';
 import useStore from '../../../../store/Store';
@@ -80,6 +85,15 @@ const useExternalAccess = (): {
 						carbonioWscMessageDeleteTimeLimit: '10m',
 						carbonioWscMessageEditTimeLimit: '10m'
 					});
+
+					const version = useStore.getState().session.apiVersion;
+					if (version && gte(version, '1.6.8')) {
+						fetchCapabilities()
+							.then((capabilities) =>
+								useStore.getState().setVideoSimulcastTiers(capabilities.videoSimulcastTiers)
+							)
+							.catch(() => undefined);
+					}
 				})
 				.catch(() => {
 					setChatsBeStatus(false);

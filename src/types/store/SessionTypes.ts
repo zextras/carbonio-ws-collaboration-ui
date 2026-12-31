@@ -14,6 +14,7 @@ export type SessionStoreSlice = {
 	setLoginInfo: (session: Session) => void;
 	setAttributes: (attrs: AccountSettings['attrs']) => void;
 	setCapabilities: (capabilities: AttributesList) => void;
+	setVideoSimulcastTiers: (tiers: SimulcastTier[] | undefined) => void;
 	setQueueId: (queueId: string) => void;
 	setSelectedRoom: (roomId?: string) => void;
 	setCustomLogo: (logo: string) => void;
