@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { concat, differenceWith, filter, find, forEach, isEqual, remove, size } from 'lodash';
+import { concat, differenceWith, filter, find, forEach, isEqual, remove, size, some } from 'lodash';
 
 import PendingSubscriptionManager from './PendingSubscriptionManager';
 import useStore from '../../store/Store';
@@ -19,6 +19,8 @@ class SubscriptionsManager {
 	subscriptions: Subscription[] = [];
 
 	pendingSubscription: PendingSubscriptionManager;
+
+	viewRequested: Subscription[] = [];
 
 	constructor(meetingId: string) {
 		this.meetingId = meetingId;
@@ -109,8 +111,18 @@ class SubscriptionsManager {
 		}
 	}
 
+	public updateViewSubscription(subsToRequest: Subscription[]): void {
+		this.viewRequested = subsToRequest;
+		this.updateSubscription(subsToRequest);
+	}
+
+	public isRequestedByView(sub: Subscription): boolean {
+		return some(this.viewRequested, (s) => s.userId === sub.userId && s.type === sub.type);
+	}
+
 	public clean(): void {
 		this.subscriptions = [];
+		this.viewRequested = [];
 	}
 }
 

@@ -5,9 +5,13 @@
  */
 import useStore from '../../../store/Store';
 import { MeetingMediaStreamChangedEvent } from '../../../types/network/websocket/wsMeetingEvents';
-import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
+import { STREAM_TYPE, Subscription } from '../../../types/store/ActiveMeetingTypes';
 import { MeetingSoundFeedback, sendAudioFeedback } from '../../../utils/MeetingsUtils';
 import { isMeetingActive, isMyId } from '../eventHandlersUtilities';
+
+const isSubscribable = (sub: Subscription): boolean =>
+	sub.type !== STREAM_TYPE.VIDEO ||
+	!!useStore.getState().activeMeeting?.videoScreenIn?.subscriptionManager?.isRequestedByView(sub);
 
 export const meetingMediaStreamChangedEventHandler = (
 	event: MeetingMediaStreamChangedEvent
@@ -39,6 +43,6 @@ export const meetingMediaStreamChangedEventHandler = (
 	// Update subscription manager
 	if (!isMyId(event.userId) && event.active) {
 		const sub = { userId: event.userId, type: mediaType };
-		state.setAddSubscription(event.meetingId, sub);
+		if (isSubscribable(sub)) state.setAddSubscription(event.meetingId, sub);
 	}
 };
