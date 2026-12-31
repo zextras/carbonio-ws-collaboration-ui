@@ -38,6 +38,9 @@ export interface IVideoOutConnection extends IPeerConnection {
 	rtpSender: RTCRtpSender | null;
 	selectedVideoDeviceId: string | undefined;
 	sendTiers?: SimulcastTier[];
+	dynacastCeiling?: number;
+	restoredAt?: number;
+	setVideoWatched(watched: boolean, changedAt?: number): void;
 	startVideo(selectedVideoDeviceId?: string): Promise<void>;
 	stopVideo(): Promise<Response>;
 	handleRemoteAnswer(remoteAnswer: RTCSessionDescriptionInit): void;

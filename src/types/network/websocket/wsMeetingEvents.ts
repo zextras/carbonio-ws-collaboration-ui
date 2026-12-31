@@ -17,6 +17,7 @@ export type WsMeetingEvent =
 	| MeetingDeletedEvent
 	| MeetingAudioStreamChangedEvent
 	| MeetingMediaStreamChangedEvent
+	| MeetingVideoWatchedChangedEvent
 	| MeetingAudioAnsweredEvent
 	| MeetingSDPOfferedEvent
 	| MeetingSDPAnsweredEvent
@@ -96,6 +97,13 @@ export type MeetingMediaStreamChangedEvent = BasicMeetingEvent & {
 	userId: string;
 	mediaType: STREAM_TYPE.VIDEO | STREAM_TYPE.SCREEN;
 	active: boolean;
+};
+
+export type MeetingVideoWatchedChangedEvent = BasicMeetingEvent & {
+	type: WsEventType.MEETING_VIDEO_WATCHED_CHANGED;
+	userId: string;
+	watched: boolean;
+	changedAt: number;
 };
 
 export type MeetingAudioAnsweredEvent = BasicMeetingEvent & {

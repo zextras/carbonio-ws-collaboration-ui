@@ -48,6 +48,7 @@ export enum WsEventType {
 	MEETING_DELETED = 'MeetingDeleted',
 	MEETING_AUDIO_STREAM_CHANGED = 'MeetingAudioStreamChanged',
 	MEETING_MEDIA_STREAM_CHANGED = 'MeetingMediaStreamChanged',
+	MEETING_VIDEO_WATCHED_CHANGED = 'MeetingVideoWatchedChanged',
 	MEETING_AUDIO_ANSWERED = 'MeetingAudioAnswered',
 	MEETING_SDP_OFFERED = 'MeetingSdpOffered',
 	MEETING_SDP_ANSWERED = 'MeetingSdpAnswered',

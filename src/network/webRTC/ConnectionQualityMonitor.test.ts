@@ -675,3 +675,130 @@ describe('ConnectionQualityMonitor — tierWeightedNetworkScore broadcast', () =
 		computeStub.mockRestore();
 	});
 });
+
+describe('ConnectionQualityMonitor — hybrid dynacast', () => {
+	const TIERS = [
+		{ name: 'low', height: 144 },
+		{ name: 'medium', height: 360 },
+		{ name: 'high', height: 720 }
+	];
+	const GRACE_MS = 10_000;
+
+	type Internals = {
+		videoOut: { dynacastCeiling?: number; restoredAt?: number; rtpSender: unknown };
+		myNetworkScore: number | null;
+		myMaxUplinkTier: number | null;
+		myMaxHardwareTier: number | null;
+		myTierWeightedNetworkScore: number | null;
+		lastTopActiveRung: number;
+		updateUplinkTiers: (webcamActive: boolean, stats: RTCStatsReport | null) => void;
+		evaluate: () => Promise<void>;
+	};
+
+	const setup = (): Internals => {
+		const monitor = makeMonitor({ webcamActive: true });
+		useStore.setState({
+			session: { id: 'me', apiVersion: '1.6.15', attributes: { videoSimulcastTiers: TIERS } }
+		} as unknown as RootStore);
+		const m = monitor as unknown as Internals;
+		m.videoOut.rtpSender = { track: { getSettings: (): { height: number } => ({ height: 720 }) } };
+		m.myNetworkScore = 9;
+		vi.spyOn(
+			monitor as unknown as { computeQuality: () => Promise<unknown> },
+			'computeQuality'
+		).mockResolvedValue({ raw: {}, level: 'optimal' });
+		return m;
+	};
+
+	const tick = async (m: Internals, uplinkRung: number): Promise<void> => {
+		// eslint-disable-next-line no-param-reassign
+		m.lastTopActiveRung = uplinkRung;
+		m.updateUplinkTiers(true, null);
+		await m.evaluate();
+	};
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		wsMocks.sendUplinkStatusUpdate.mockClear();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('keeps the score and reports the lowest tier as hardware ceiling while lowered', async () => {
+		const m = setup();
+		await tick(m, 2);
+		const healthyScore = m.myTierWeightedNetworkScore;
+		expect(m.myMaxHardwareTier).toBe(2);
+
+		m.videoOut.dynacastCeiling = 0;
+		await tick(m, 0);
+
+		expect(m.myMaxHardwareTier).toBe(0);
+		expect(m.myTierWeightedNetworkScore).toBe(healthyScore);
+	});
+
+	it('reports the real ceiling and ignores the uplink shortfall right after a restore', async () => {
+		const m = setup();
+		await tick(m, 2);
+		const healthyScore = m.myTierWeightedNetworkScore;
+		m.videoOut.dynacastCeiling = 0;
+		await tick(m, 0);
+
+		m.videoOut.dynacastCeiling = undefined;
+		m.videoOut.restoredAt = Date.now();
+		await tick(m, 0);
+
+		expect(m.myMaxHardwareTier).toBe(2);
+		expect(m.myMaxUplinkTier).toBe(0);
+		expect(m.myTierWeightedNetworkScore).toBe(healthyScore);
+	});
+
+	it('applies the penalty once the grace has passed and the uplink is still low', async () => {
+		const m = setup();
+		await tick(m, 2);
+		const healthyScore = m.myTierWeightedNetworkScore;
+		m.videoOut.restoredAt = Date.now();
+		await tick(m, 0);
+		expect(m.myTierWeightedNetworkScore).toBe(healthyScore);
+
+		vi.advanceTimersByTime(GRACE_MS + 1);
+		await tick(m, 0);
+
+		expect(m.myTierWeightedNetworkScore).toBeLessThan(healthyScore as number);
+	});
+
+	it('ends the grace early when the uplink reaches the ceiling', async () => {
+		const m = setup();
+		await tick(m, 2);
+		const healthyScore = m.myTierWeightedNetworkScore;
+		m.videoOut.restoredAt = Date.now();
+		await tick(m, 0);
+		expect(m.myTierWeightedNetworkScore).toBe(healthyScore);
+		vi.advanceTimersByTime(2000);
+		await tick(m, 2);
+
+		vi.advanceTimersByTime(1000);
+		await tick(m, 0);
+
+		expect(m.myTierWeightedNetworkScore).toBeLessThan(healthyScore as number);
+	});
+
+	it('does not end the grace on a tick that still counts frames from before the lowering', async () => {
+		const m = setup();
+		await tick(m, 2);
+		const healthyScore = m.myTierWeightedNetworkScore;
+		m.videoOut.dynacastCeiling = 0;
+		await tick(m, 0);
+		m.videoOut.dynacastCeiling = undefined;
+		m.videoOut.restoredAt = Date.now();
+
+		vi.advanceTimersByTime(500);
+		await tick(m, 2);
+		vi.advanceTimersByTime(2000);
+		await tick(m, 0);
+
+		expect(m.myTierWeightedNetworkScore).toBe(healthyScore);
+	});
+});

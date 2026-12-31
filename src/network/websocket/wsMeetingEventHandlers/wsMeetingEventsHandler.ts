@@ -23,6 +23,7 @@ import { meetingStartedEventHandler } from './MeetingStartedEventHandler';
 import { meetingStoppedEventHandler } from './MeetingStoppedEventHandler';
 import { meetingUserAcceptedEventHandler } from './MeetingUserAcceptedEventHandler';
 import { meetingUserRejectedEventHandler } from './MeetingUserRejectedEventHandler';
+import { meetingVideoWatchedChangedEventHandler } from './MeetingVideoWatchedChangedEventHandler';
 import { meetingWaitingParticipantClashedEventHandler } from './MeetingWaitingParticipantClashedEventHandler';
 import { meetingWaitingParticipantJoinedEventHandler } from './MeetingWaitingParticipantJoinedEventHandler';
 import useStore from '../../../store/Store';
@@ -73,6 +74,10 @@ export const wsMeetingEventsHandler = (event: WsEvent): void => {
 		}
 		case WsEventType.MEETING_MEDIA_STREAM_CHANGED: {
 			meetingMediaStreamChangedEventHandler(event);
+			break;
+		}
+		case WsEventType.MEETING_VIDEO_WATCHED_CHANGED: {
+			meetingVideoWatchedChangedEventHandler(event);
 			break;
 		}
 		case WsEventType.MEETING_AUDIO_ANSWERED: {

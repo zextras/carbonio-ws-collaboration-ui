@@ -6,7 +6,7 @@
 
 import { gte } from 'semver';
 
-import { producibleTiers, TIER_RID } from './connectionQualityScore';
+import { producibleTiers, TIER_RID, TIER_RUNG } from './connectionQualityScore';
 import { PeerConnConfig } from './PeerConnConfig';
 import useStore from '../../store/Store';
 import { IVideoOutConnection } from '../../types/network/webRTC/webRTC';
@@ -14,6 +14,8 @@ import { STREAM_TYPE } from '../../types/store/ActiveMeetingTypes';
 import { SimulcastTier } from '../../types/store/SessionTypes';
 import { getVideoStream } from '../../utils/UserMediaManager';
 import { videoIceRestart, updateMediaOffer } from '../apis/MeetingsApi';
+
+const JANUS_UNWATCHED_DEBOUNCE_MS = 3000;
 
 export default class VideoOutConnection implements IVideoOutConnection {
 	peerConn: RTCPeerConnection | null;
@@ -26,6 +28,18 @@ export default class VideoOutConnection implements IVideoOutConnection {
 
 	// Simulcast layers negotiated with the transceiver: a later track can only rescale or pause them
 	sendTiers: SimulcastTier[] | undefined;
+
+	dynacastCeiling: number | undefined;
+
+	restoredAt: number | undefined;
+
+	private captureHeight = 0;
+
+	private startedAt = 0;
+
+	private lastWatchedChangedAt = 0;
+
+	private paramsChain: Promise<void> = Promise.resolve();
 
 	private readonly videoStreamEnabled: boolean;
 
@@ -108,6 +122,8 @@ export default class VideoOutConnection implements IVideoOutConnection {
 				: undefined) ?? 0;
 		// A camera that can't produce a tier drops to the lower ones: a 480p camera has no 720 'high'
 		const producible = producibleTiers(tiers, captureHeight);
+		this.captureHeight = captureHeight;
+		this.startedAt = Date.now();
 		// Nothing to simulcast: publish a plain track, so the offer carries no rid/simulcast lines (as
 		// before simulcast, which is what a backend without videoSimulcastTiers expects)
 		if (producible.length === 0) {
@@ -171,20 +187,59 @@ export default class VideoOutConnection implements IVideoOutConnection {
 	private fitLayersTo(videoTrack: MediaStreamTrack): void {
 		const height =
 			typeof videoTrack?.getSettings === 'function' ? videoTrack.getSettings().height : undefined;
-		const { rtpSender, sendTiers } = this;
-		if (!rtpSender || !height || !sendTiers?.length) return;
-		const lowest = sendTiers.reduce((low, t) => (t.height < low.height ? t : low), sendTiers[0]);
+		if (!height) return;
+		this.captureHeight = height;
+		this.enqueueEncodingsUpdate();
+	}
+
+	public setVideoWatched(watched: boolean, changedAt?: number): void {
+		if (!this.rtpSender || !this.sendTiers || this.sendTiers.length < 2) return;
+		if (typeof changedAt === 'number') {
+			if (changedAt <= this.lastWatchedChangedAt) return;
+			this.lastWatchedChangedAt = changedAt;
+		}
+		if (watched !== (this.dynacastCeiling !== undefined)) return;
+		// A late unwatched of the previous publisher must not lower a camera that just restarted
+		if (!watched && Date.now() - this.startedAt < JANUS_UNWATCHED_DEBOUNCE_MS) return;
+		if (watched) {
+			this.dynacastCeiling = undefined;
+			this.restoredAt = Date.now();
+		} else {
+			this.dynacastCeiling = TIER_RUNG[this.lowestTier(this.sendTiers).name];
+		}
+		this.enqueueEncodingsUpdate();
+	}
+
+	private lowestTier(tiers: SimulcastTier[]): SimulcastTier {
+		return tiers.reduce((low, t) => (t.height < low.height ? t : low), tiers[0]);
+	}
+
+	// One chain for every setParameters: each run reads fresh parameters, so none works on a stale transactionId
+	private enqueueEncodingsUpdate(): void {
+		this.paramsChain = this.paramsChain
+			.then(() => this.applyEncodings())
+			.catch((reason) => console.warn(reason));
+	}
+
+	private async applyEncodings(): Promise<void> {
+		const { rtpSender, sendTiers, captureHeight } = this;
+		if (!rtpSender || !sendTiers?.length) return;
+		const lowest = this.lowestTier(sendTiers);
+		const lowered = this.dynacastCeiling !== undefined;
 		const params = rtpSender.getParameters();
 		params.encodings = params.encodings.map((encoding) => {
 			const tier = sendTiers.find((t) => TIER_RID[t.name] === encoding.rid);
 			if (!tier) return encoding;
+			const fits = !captureHeight || captureHeight >= tier.height || tier === lowest;
 			return {
 				...encoding,
-				active: height >= tier.height || tier === lowest,
-				scaleResolutionDownBy: Math.max(1, height / tier.height)
+				active: fits && (!lowered || tier === lowest),
+				...(captureHeight && {
+					scaleResolutionDownBy: Math.max(1, captureHeight / tier.height)
+				})
 			};
 		});
-		rtpSender.setParameters(params).catch((reason) => console.warn(reason));
+		await rtpSender.setParameters(params);
 	}
 
 	// Handle remote answer to the SDP offer arrived from the signaling channel
@@ -200,6 +255,10 @@ export default class VideoOutConnection implements IVideoOutConnection {
 		this.peerConn?.close();
 		this.rtpSender = null;
 		this.sendTiers = undefined;
+		this.dynacastCeiling = undefined;
+		this.restoredAt = undefined;
+		this.startedAt = 0;
+		this.lastWatchedChangedAt = 0;
 		this.peerConn = null;
 	}
 }
