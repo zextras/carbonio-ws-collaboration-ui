@@ -17,6 +17,7 @@ import {
 	ExportStatus,
 	Session,
 	SessionStoreSlice,
+	SimulcastTier,
 	Version
 } from '../../types/store/SessionTypes';
 import { RootStore } from '../../types/store/StoreTypes';
@@ -94,6 +95,15 @@ export const useSessionStoreSlice: StateCreator<
 			}),
 			false,
 			'SESSION/SET_CAPABILITIES'
+		);
+	},
+	setVideoSimulcastTiers: (tiers: SimulcastTier[] | undefined): void => {
+		set(
+			produce((draft: RootStore) => {
+				if (draft.session.attributes) draft.session.attributes.videoSimulcastTiers = tiers;
+			}),
+			false,
+			'SESSION/SET_VIDEO_SIMULCAST_TIERS'
 		);
 	},
 	setQueueId: (queueId: string): void => {

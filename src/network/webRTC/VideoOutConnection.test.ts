@@ -230,6 +230,257 @@ describe('VideoOutConnection — simulcast layers after a track change', () => {
 		expect(sender.setParameters).not.toHaveBeenCalled();
 	});
 
+	describe('hybrid dynacast', () => {
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		const startOld = async (height: number): Promise<Awaited<ReturnType<typeof startCamera>>> => {
+			const started = await startCamera(height);
+			vi.setSystemTime(Date.now() + 3000);
+			return started;
+		};
+
+		test('events are applied in changedAt order: normal order lowers then restores', async () => {
+			const { conn, sender } = await startOld(720);
+
+			conn.setVideoWatched(false, 100);
+			await flushPromises();
+			expect(conn.dynacastCeiling).toBe(0);
+			conn.setVideoWatched(true, 200);
+			await flushPromises();
+
+			expect(conn.dynacastCeiling).toBeUndefined();
+			expect(sender.setParameters).toHaveBeenCalledTimes(2);
+		});
+
+		test('an inverted pair (watched t2 then unwatched t1) never lowers the camera', async () => {
+			const { conn, sender } = await startOld(720);
+
+			conn.setVideoWatched(true, 200);
+			conn.setVideoWatched(false, 100);
+			await flushPromises();
+
+			expect(conn.dynacastCeiling).toBeUndefined();
+			expect(sender.setParameters).not.toHaveBeenCalled();
+		});
+
+		test('an equal or older changedAt after a newer one is ignored', async () => {
+			const { conn, sender } = await startOld(720);
+			conn.setVideoWatched(false, 200);
+			await flushPromises();
+
+			conn.setVideoWatched(true, 200);
+			conn.setVideoWatched(true, 150);
+			await flushPromises();
+
+			expect(conn.dynacastCeiling).toBe(0);
+			expect(sender.setParameters).toHaveBeenCalledTimes(1);
+		});
+
+		test('camera off then on resets the changedAt baseline', async () => {
+			const { conn } = await startOld(720);
+			conn.setVideoWatched(false, 500);
+			conn.closePeerConnection();
+			const newSender = {
+				track: null,
+				getParameters: vi.fn(() => ({ encodings: [{ rid: 'l' }, { rid: 'm' }, { rid: 'h' }] })),
+				setParameters: vi.fn(async () => undefined)
+			};
+			peerConnMock = createPeerConnMock({
+				addTransceiver: vi.fn(() => ({ sender: newSender, setCodecPreferences: vi.fn() }))
+			});
+			await conn.startVideo();
+			vi.setSystemTime(Date.now() + 3000);
+
+			conn.setVideoWatched(false, 100);
+
+			expect(conn.dynacastCeiling).toBe(0);
+		});
+
+		test('an unwatched within 3 s of a camera restart is ignored, a later one lowers', async () => {
+			const { conn } = await startCamera(720);
+			conn.closePeerConnection();
+			const newSender = {
+				track: null,
+				getParameters: vi.fn(() => ({ encodings: [{ rid: 'l' }, { rid: 'm' }, { rid: 'h' }] })),
+				setParameters: vi.fn(async () => undefined)
+			};
+			peerConnMock = createPeerConnMock({
+				addTransceiver: vi.fn(() => ({ sender: newSender, setCodecPreferences: vi.fn() }))
+			});
+			await conn.startVideo();
+
+			vi.setSystemTime(Date.now() + 2900);
+			conn.setVideoWatched(false);
+			await flushPromises();
+			expect(conn.dynacastCeiling).toBeUndefined();
+			expect(newSender.setParameters).not.toHaveBeenCalled();
+
+			vi.setSystemTime(Date.now() + 200);
+			conn.setVideoWatched(false);
+			await flushPromises();
+			expect(conn.dynacastCeiling).toBe(0);
+			expect(newSender.setParameters).toHaveBeenCalledTimes(1);
+		});
+
+		test('unwatched leaves only the lowest encoding active', async () => {
+			const { conn, sender } = await startOld(720);
+
+			conn.setVideoWatched(false);
+			await flushPromises();
+
+			expect(layers(sender)).toEqual({
+				l: { scale: 5, active: true },
+				m: { scale: 2, active: false },
+				h: { scale: 1, active: false }
+			});
+			expect(conn.dynacastCeiling).toBe(0);
+		});
+
+		test('watched restores every encoding honouring the camera height cap', async () => {
+			const { conn, sender } = await startOld(360);
+
+			conn.setVideoWatched(false);
+			await flushPromises();
+			conn.setVideoWatched(true);
+			await flushPromises();
+
+			expect(layers(sender)).toEqual({
+				l: { scale: 2.5, active: true },
+				m: { scale: 1, active: true }
+			});
+			expect(conn.dynacastCeiling).toBeUndefined();
+			expect(conn.restoredAt).toBeDefined();
+		});
+
+		test('a watched event without a previous unwatched changes nothing', async () => {
+			const { conn, sender } = await startOld(720);
+
+			conn.setVideoWatched(true);
+			await flushPromises();
+
+			expect(sender.setParameters).not.toHaveBeenCalled();
+			expect(conn.restoredAt).toBeUndefined();
+		});
+
+		test('a camera published as a single encoding ignores the event', async () => {
+			useStore.setState({
+				session: {
+					id: 'me',
+					attributes: { videoSimulcastTiers: [{ name: 'low', height: 144 }] }
+				}
+			} as unknown as RootStore);
+			const { conn, sender } = await startOld(720);
+
+			conn.setVideoWatched(false);
+			await flushPromises();
+
+			expect(sender.setParameters).not.toHaveBeenCalled();
+			expect(conn.dynacastCeiling).toBeUndefined();
+		});
+
+		test('a plain track without tiers ignores the event', async () => {
+			useStore.setState({
+				session: { id: 'me', attributes: { videoSimulcastTiers: undefined } }
+			} as unknown as RootStore);
+			const { conn } = await startOld(720);
+
+			conn.setVideoWatched(false);
+
+			expect(conn.dynacastCeiling).toBeUndefined();
+		});
+
+		test('camera off then on resets the state and publishes all tiers', async () => {
+			const { conn } = await startOld(720);
+			conn.setVideoWatched(false);
+			await flushPromises();
+
+			conn.closePeerConnection();
+			expect(conn.dynacastCeiling).toBeUndefined();
+			expect(conn.restoredAt).toBeUndefined();
+
+			const sender: { encodings: RTCRtpEncodingParameters[] } = { encodings: [] };
+			peerConnMock = createPeerConnMock({
+				addTransceiver: vi.fn((_: MediaStreamTrack, init: RTCRtpTransceiverInit) => {
+					sender.encodings = init.sendEncodings ?? [];
+					return { sender: { track: null }, setCodecPreferences: vi.fn() };
+				})
+			});
+			await conn.startVideo();
+
+			expect(sender.encodings.map((e) => [e.rid, e.active])).toEqual([
+				['l', undefined],
+				['m', undefined],
+				['h', undefined]
+			]);
+			expect(conn.dynacastCeiling).toBeUndefined();
+		});
+
+		test('a device change while unwatched keeps only the lowest encoding active', async () => {
+			const { conn, sender } = await startOld(720);
+			conn.setVideoWatched(false);
+			await flushPromises();
+
+			await conn.updateLocalStreamTrack(cameraStream(360));
+			await flushPromises();
+
+			expect(layers(sender)).toEqual({
+				l: { scale: 2.5, active: true },
+				m: { scale: 1, active: false },
+				h: { scale: 1, active: false }
+			});
+		});
+
+		test('rapid unwatched/watched ends restored and never overlaps setParameters', async () => {
+			const { conn, sender } = await startOld(720);
+			let running = 0;
+			let maxRunning = 0;
+			sender.setParameters.mockImplementation(async (params: RTCRtpSendParameters) => {
+				running += 1;
+				maxRunning = Math.max(maxRunning, running);
+				await flushPromises();
+				sender.encodings = params.encodings;
+				running -= 1;
+			});
+
+			conn.setVideoWatched(false);
+			conn.setVideoWatched(true);
+			conn.setVideoWatched(false);
+			conn.setVideoWatched(true);
+			for (let i = 0; i < 6; i += 1) {
+				// eslint-disable-next-line no-await-in-loop
+				await flushPromises();
+			}
+
+			expect(maxRunning).toBe(1);
+			expect(sender.setParameters).toHaveBeenCalledTimes(4);
+			expect(layers(sender)).toEqual({
+				l: { scale: 5, active: true },
+				m: { scale: 2, active: true },
+				h: { scale: 1, active: true }
+			});
+		});
+
+		test('a rejected setParameters is logged and does not break the chain', async () => {
+			const { conn, sender } = await startOld(720);
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+			sender.setParameters.mockRejectedValueOnce(new Error('boom'));
+
+			conn.setVideoWatched(false);
+			conn.setVideoWatched(true);
+			await flushPromises();
+
+			expect(warn).toHaveBeenCalled();
+			expect(sender.setParameters).toHaveBeenCalledTimes(2);
+			warn.mockRestore();
+		});
+	});
+
 	test('publishes the simulcast layers through a transceiver when tiers are configured', async () => {
 		await startCamera(720);
 

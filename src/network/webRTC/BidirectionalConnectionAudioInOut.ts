@@ -34,6 +34,8 @@ export default class BidirectionalConnectionAudioInOut implements IBidirectional
 	// Desired mute state, read when async stream acquisitions resolve
 	private muted: boolean;
 
+	private activeChain: Promise<void> = Promise.resolve();
+
 	constructor(meetingId: string, audioStreamEnabled: boolean, selectedAudioDeviceId?: string) {
 		this.peerConn = new RTCPeerConnection(new PeerConnConfig().getConfig());
 		this.peerConn.ontrack = this.onTrack;
@@ -64,6 +66,7 @@ export default class BidirectionalConnectionAudioInOut implements IBidirectional
 		if (!this.oscillatorAudioTrack) return;
 		this.updateLocalStreamTrack(new MediaStream([this.oscillatorAudioTrack]))
 			.then(() => this.negotiate())
+			.then(() => this.applySenderActive())
 			.then(() =>
 				// The stream is acquired even when starting muted, to keep the
 				// Bluetooth HFP profile active and avoid the 1-2 second audio gap
@@ -155,7 +158,24 @@ export default class BidirectionalConnectionAudioInOut implements IBidirectional
 				streamTrack.enabled = !this.muted;
 			}
 			useStore.getState().setLocalStreams(STREAM_TYPE.AUDIO, stream);
+			return this.applySenderActive();
 		});
+	}
+
+	// Stops the RTP stream while muted; on failure track.enabled still silences the mic
+	private applySenderActive(): Promise<void> {
+		this.activeChain = this.activeChain.then(async () => {
+			try {
+				if (!this.rtpSender) return;
+				const params = this.rtpSender.getParameters();
+				if (!params.encodings?.length) return;
+				params.encodings[0].active = !this.muted;
+				await this.rtpSender.setParameters(params);
+			} catch (reason) {
+				console.warn('Audio sender setParameters failed', reason);
+			}
+		});
+		return this.activeChain;
 	}
 
 	updateRemoteStreamAudio(): void {
@@ -185,6 +205,7 @@ export default class BidirectionalConnectionAudioInOut implements IBidirectional
 		if (this.rtpSender?.track) {
 			this.rtpSender.track.enabled = false;
 		}
+		this.applySenderActive();
 	}
 
 	/**
@@ -196,7 +217,8 @@ export default class BidirectionalConnectionAudioInOut implements IBidirectional
 		this.muted = false;
 		const track = this.rtpSender?.track;
 		if (track && track !== this.placeholderAudioTrack && track.readyState === 'live') {
-			track.enabled = true;
+			await this.applySenderActive();
+			track.enabled = !this.muted;
 		} else {
 			// A concurrent acquisition (e.g. init() still in flight) is harmless:
 			// updateLocalStreamTrack always stops the previous sender track

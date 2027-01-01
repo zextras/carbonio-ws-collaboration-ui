@@ -37,6 +37,8 @@ import { rtcDebug } from '../../utils/debug';
 import { wsClient } from '../websocket/WebSocketClient';
 
 const OUTBOUND_RTP = 'outbound-rtp';
+const TICK_MS = 2000;
+const RESTORE_GRACE_MS = 10_000;
 
 const isSupportedBySession = (): boolean =>
 	isConnectionQualitySupported(useStore.getState().session.apiVersion);
@@ -93,6 +95,10 @@ export default class ConnectionQualityMonitor {
 
 	private committedMaxHardwareTier: number | null = null;
 
+	private seenRestoreAt: number | undefined;
+
+	private restoreGraceEndsAt = 0;
+
 	// RAW vote buffer (bars 0..5, one per 2 s tick, seeded optimistic). Only the display median reads from
 	// it. Lost ticks push bars=0 with NO reset (see vote()) so recovery is not over-optimistic.
 	private readonly voteWindow = new VoteWindow();
@@ -120,7 +126,7 @@ export default class ConnectionQualityMonitor {
 		// store, then ticks the per-feed freeze+badge controller (evaluateQualityTick).
 		this.intervalId = setInterval(() => {
 			this.runExclusive(() => this.evaluate()).catch(() => {});
-		}, 2000);
+		}, TICK_MS);
 	}
 
 	// Run one evaluation at a time: a caller arriving while one is in progress shares its outcome
@@ -164,7 +170,7 @@ export default class ConnectionQualityMonitor {
 		if (!isSupportedBySession()) return;
 		const { level } = await this.computeQuality();
 		this.committed = level;
-		const upSF = computeUplinkShortfall(this.myMaxHardwareTier, this.myMaxUplinkTier);
+		const upSF = this.uplinkShortfall();
 		const downSF = this.videoIn.downlinkShortfall();
 		this.myTierWeightedNetworkScore = computeTierWeightedNetworkScore(
 			this.myNetworkScore,
@@ -217,7 +223,7 @@ export default class ConnectionQualityMonitor {
 	private async evaluate(): Promise<void> {
 		if (!isSupportedBySession()) return;
 		const { level } = await this.computeQuality();
-		const upSF = computeUplinkShortfall(this.myMaxHardwareTier, this.myMaxUplinkTier);
+		const upSF = this.uplinkShortfall();
 		const downSF = this.videoIn.downlinkShortfall();
 		this.myTierWeightedNetworkScore = computeTierWeightedNetworkScore(
 			this.myNetworkScore,
@@ -339,11 +345,41 @@ export default class ConnectionQualityMonitor {
 			const captureHeight = this.videoOut.rtpSender?.track?.getSettings().height;
 			const tiers =
 				this.videoOut.sendTiers ?? useStore.getState().session.attributes?.videoSimulcastTiers;
-			this.myMaxHardwareTier = producibleCeiling(tiers, captureHeight);
+			const hardwareCeiling = producibleCeiling(tiers, captureHeight);
+			const { dynacastCeiling } = this.videoOut;
+			this.myMaxHardwareTier =
+				dynacastCeiling !== undefined && hardwareCeiling !== null
+					? Math.min(hardwareCeiling, dynacastCeiling)
+					: hardwareCeiling;
+			this.updateRestoreGrace();
 		} else {
 			this.myMaxUplinkTier = null;
 			this.myMaxHardwareTier = null;
 		}
+	}
+
+	private updateRestoreGrace(): void {
+		const { restoredAt } = this.videoOut;
+		if (restoredAt !== this.seenRestoreAt) {
+			this.seenRestoreAt = restoredAt;
+			this.restoreGraceEndsAt = restoredAt === undefined ? 0 : restoredAt + RESTORE_GRACE_MS;
+		}
+		// The first tick still counts frames encoded before the lowering, so it cannot end the grace
+		if (
+			restoredAt !== undefined &&
+			Date.now() - restoredAt >= TICK_MS &&
+			this.myMaxUplinkTier != null &&
+			this.myMaxHardwareTier != null &&
+			this.myMaxUplinkTier >= this.myMaxHardwareTier
+		) {
+			this.restoreGraceEndsAt = 0;
+		}
+	}
+
+	// Real ceiling still reported during the grace so viewers keep isSenderOK false while the encoder ramps
+	private uplinkShortfall(): number {
+		if (Date.now() < this.restoreGraceEndsAt) return 0;
+		return computeUplinkShortfall(this.myMaxHardwareTier, this.myMaxUplinkTier);
 	}
 
 	// Compute the RAW badge vote for THIS tick from the three own-leg signals (RTT, uplink jitter, uplink

@@ -16,10 +16,17 @@ import { mockPlayAudio } from '../../../tests/setupTests';
 import { WsEventType } from '../../../types/network/websocket/wsEvents';
 import { MeetingMediaStreamChangedEvent } from '../../../types/network/websocket/wsMeetingEvents';
 import { STREAM_TYPE } from '../../../types/store/ActiveMeetingTypes';
+import { mockFetchAPI } from '../../../utils/__mocks__/FetchUtils';
+import { RequestType } from '../../../utils/FetchUtils';
 import SubscriptionsManager from '../../webRTC/SubscriptionsManager';
+
+vi.mock('../../../utils/FetchUtils');
 
 const room = createMockRoom();
 const meeting = createMockMeeting({ roomId: room.id });
+const subscribeUrl = `meetings/${meeting.id}/media/subscribe`;
+
+const sub = { userId: 'userId', type: STREAM_TYPE.VIDEO };
 
 const event: MeetingMediaStreamChangedEvent = {
 	type: WsEventType.MEETING_MEDIA_STREAM_CHANGED,
@@ -89,12 +96,59 @@ describe('meetingMediaStreamChangedEventHandler tests', () => {
 		expect(removeSub).toHaveBeenCalled();
 	});
 
-	test('AddSubscription is been called when new stream is active', () => {
+	test('Camera of an on-page participant is subscribed when it turns on', () => {
+		event.mediaType = STREAM_TYPE.VIDEO;
 		event.active = true;
-		const activeMeeting = getActiveMeeting(useStore.getState(), meeting.id);
-		const subscriptionManager = activeMeeting?.videoScreenIn?.subscriptionManager;
-		const addSub = vi.spyOn(subscriptionManager as SubscriptionsManager, 'addSubscription');
+		const manager = getActiveMeeting(useStore.getState(), meeting.id)?.videoScreenIn
+			?.subscriptionManager as SubscriptionsManager;
+		useStore.getState().setUpdateSubscription(meeting.id, [sub]);
+		mockFetchAPI.mockClear();
+		const addSub = vi.spyOn(manager, 'addSubscription');
 		meetingMediaStreamChangedEventHandler(event);
-		expect(addSub).toHaveBeenCalled();
+		expect(addSub).toHaveBeenCalledWith(sub);
+		expect(mockFetchAPI).toHaveBeenCalledWith(subscribeUrl, RequestType.PUT, {
+			subscribe: [sub],
+			unsubscribe: []
+		});
+	});
+
+	test('Camera of an off-page participant is not subscribed when it turns on', () => {
+		event.mediaType = STREAM_TYPE.VIDEO;
+		event.active = true;
+		const manager = getActiveMeeting(useStore.getState(), meeting.id)?.videoScreenIn
+			?.subscriptionManager as SubscriptionsManager;
+		useStore
+			.getState()
+			.setUpdateSubscription(meeting.id, [{ userId: 'otherUser', type: STREAM_TYPE.VIDEO }]);
+		mockFetchAPI.mockClear();
+		const addSub = vi.spyOn(manager, 'addSubscription');
+		meetingMediaStreamChangedEventHandler(event);
+		expect(addSub).not.toHaveBeenCalled();
+		expect(mockFetchAPI).not.toHaveBeenCalled();
+	});
+
+	test('Off-page participant is subscribed when the view pages to its tile', () => {
+		event.mediaType = STREAM_TYPE.VIDEO;
+		event.active = true;
+		useStore
+			.getState()
+			.setUpdateSubscription(meeting.id, [{ userId: 'otherUser', type: STREAM_TYPE.VIDEO }]);
+		meetingMediaStreamChangedEventHandler(event);
+		mockFetchAPI.mockClear();
+		useStore.getState().setUpdateSubscription(meeting.id, [sub]);
+		expect(mockFetchAPI).toHaveBeenCalledWith(subscribeUrl, RequestType.PUT, {
+			subscribe: [sub],
+			unsubscribe: []
+		});
+	});
+
+	test('Screen share is subscribed even if the view has not requested it yet', () => {
+		event.mediaType = STREAM_TYPE.SCREEN;
+		event.active = true;
+		const manager = getActiveMeeting(useStore.getState(), meeting.id)?.videoScreenIn
+			?.subscriptionManager as SubscriptionsManager;
+		const addSub = vi.spyOn(manager, 'addSubscription');
+		meetingMediaStreamChangedEventHandler(event);
+		expect(addSub).toHaveBeenCalledWith({ userId: event.userId, type: STREAM_TYPE.SCREEN });
 	});
 });

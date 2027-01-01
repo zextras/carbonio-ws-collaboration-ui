@@ -158,4 +158,30 @@ describe('Microphone button', () => {
 		// The local track state is rolled back to unmuted
 		expect(unmuteAudioTrack).toHaveBeenCalled();
 	});
+
+	test('PUT audio is sent only after unmuteAudioTrack has resolved', async () => {
+		activeMeetingSetup(false);
+		const updateAudioStreamStatus = vi
+			.spyOn(api, 'updateAudioStreamStatus')
+			.mockResolvedValue({} as Response);
+
+		let resolveUnmute: (() => void) | undefined;
+		const bidirectionalAudioConn = useStore.getState().activeMeeting?.bidirectionalAudioConn;
+		vi.spyOn(bidirectionalAudioConn!, 'unmuteAudioTrack').mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveUnmute = resolve;
+				})
+		);
+
+		const { user } = routerContextSetup(microphoneButtonComponent, { meetingId: mockMeeting.id });
+		const microphoneButton = await screen.findByTestId(buttonDataTestId);
+		await waitFor(() => expect(microphoneButton).toBeEnabled());
+
+		await user.click(microphoneButton);
+		expect(updateAudioStreamStatus).not.toHaveBeenCalled();
+
+		resolveUnmute?.();
+		await waitFor(() => expect(updateAudioStreamStatus).toHaveBeenCalledWith(mockMeeting.id, true));
+	});
 });

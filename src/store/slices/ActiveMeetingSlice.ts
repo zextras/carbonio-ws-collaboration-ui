@@ -295,7 +295,9 @@ export const useActiveMeetingSlice: StateCreator<
 		set(
 			produce((draft: RootStore) => {
 				if (!isCurrentMeeting(draft, meetingId) || !draft.activeMeeting) return;
-				draft.activeMeeting.videoScreenIn?.subscriptionManager?.updateSubscription(subsToRequest);
+				draft.activeMeeting.videoScreenIn?.subscriptionManager?.updateViewSubscription(
+					subsToRequest
+				);
 			}),
 			false,
 			'AM/UPDATE_SUB'

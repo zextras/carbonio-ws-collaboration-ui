@@ -63,6 +63,7 @@ export const getEventArea = (eventType: WsEventType): EventArea | undefined => {
 		case WsEventType.MEETING_DECLINED:
 		case WsEventType.MEETING_AUDIO_STREAM_CHANGED:
 		case WsEventType.MEETING_MEDIA_STREAM_CHANGED:
+		case WsEventType.MEETING_VIDEO_WATCHED_CHANGED:
 		case WsEventType.MEETING_AUDIO_ANSWERED:
 		case WsEventType.MEETING_SDP_ANSWERED:
 		case WsEventType.MEETING_SDP_OFFERED:
