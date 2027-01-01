@@ -32,9 +32,17 @@ import { ExportStatus } from '../../../types/store/SessionTypes';
 import SettingsCard from '../SettingsCard';
 
 const CustomListItem = styled(ListItem)`
-	margin: 0.2rem;
+	margin: 0.4rem 0.2rem 0;
 	border-radius: 4px;
 	box-shadow: 0 0 4px 0 rgba(166, 166, 166, 0.5);
+
+	&:first-child {
+		margin-top: 0.2rem;
+	}
+
+	&:last-child {
+		margin-bottom: 0.2rem;
+	}
 `;
 
 const ChatExportSettings: FC = () => {
